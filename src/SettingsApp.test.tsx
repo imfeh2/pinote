@@ -45,6 +45,12 @@ vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.6.3" }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     listen: async () => () => {},
+    onResized: async () => () => {},
+    isMaximized: async () => false,
+    isFullscreen: async () => false,
+    minimize: async () => {},
+    toggleMaximize: async () => {},
+    close: async () => {},
   }),
 }));
 vi.mock("@/lib/legacyNotes", () => ({

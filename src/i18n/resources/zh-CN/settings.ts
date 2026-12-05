@@ -8,6 +8,12 @@ export default {
     retry: "重试",
     close: "关闭",
   },
+  windowControls: {
+    minimize: "最小化",
+    maximize: "最大化",
+    restore: "还原",
+    close: "关闭",
+  },
   crash: {
     title: "出错了",
     reload: "重新加载",

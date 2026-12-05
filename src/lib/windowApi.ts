@@ -67,6 +67,10 @@ export async function openSettingsWindow(section?: string) {
   }
 }
 
+export async function showWindowsSnapOverlay() {
+  await invoke("show_windows_snap_overlay");
+}
+
 export async function showAllHiddenNoteWindows() {
   await invoke("show_all_hidden_note_windows");
 }

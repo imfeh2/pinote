@@ -16,6 +16,7 @@ import { HistorySection } from "@/components/settings/HistorySection";
 import { LegacyNotesDialog } from "@/components/settings/LegacyNotesDialog";
 import { PreferencesSection } from "@/components/settings/PreferencesSection";
 import { SettingsSidebar } from "@/components/settings/SettingsSidebar";
+import { SettingsWindowControls } from "@/components/settings/SettingsWindowControls";
 import { ShortcutsSection } from "@/components/settings/ShortcutsSection";
 import {
   type GlobalShortcutKey,
@@ -48,6 +49,7 @@ import {
   subscribeUpdateState,
   type UpdateSnapshot,
 } from "@/lib/updater";
+import { cn } from "@/lib/utils";
 import {
   bringNoteWindowsBackOnScreen,
   getDefaultMarkdownOpenEnabled,
@@ -77,6 +79,14 @@ const emptyGlobalShortcutRegistration: Record<
   showAllHiddenWindows: null,
   toggleVisibleWindows: null,
 };
+
+function guessInitialPlatform(): RuntimePlatform {
+  if (typeof navigator === "undefined") return "other";
+  const ua = navigator.userAgent;
+  if (/Macintosh|Mac OS X/i.test(ua)) return "macos";
+  if (/Windows/i.test(ua)) return "windows";
+  return "other";
+}
 
 function getErrorMessage(error: unknown, t: TFunction<"settings">) {
   void error;
@@ -222,8 +232,11 @@ export function SettingsApp() {
   const [historyOpeningPath, setHistoryOpeningPath] = useState<string | null>(
     null,
   );
-  const [runtimePlatform, setRuntimePlatform] =
-    useState<RuntimePlatform>("other");
+  const [runtimePlatform, setRuntimePlatform] = useState<RuntimePlatform>(() =>
+    guessInitialPlatform(),
+  );
+  const [windowMaximized, setWindowMaximized] = useState(false);
+  const [windowFullscreen, setWindowFullscreen] = useState(false);
   const [globalShortcutRegistration, setGlobalShortcutRegistration] = useState<{
     signature: string;
     values: Record<GlobalShortcutKey, boolean | null>;
@@ -921,21 +934,100 @@ export function SettingsApp() {
       />
     );
 
+  const syncWindowChromeState = useCallback(async () => {
+    const [maximized, fullscreen] = await Promise.all([
+      settingsWindow.isMaximized(),
+      settingsWindow.isFullscreen(),
+    ]);
+    setWindowMaximized(maximized);
+    setWindowFullscreen(fullscreen);
+  }, [settingsWindow]);
+
+  useEffect(() => {
+    let active = true;
+    void syncWindowChromeState().catch(() => {});
+    const unlisten = settingsWindow
+      .onResized(() => {
+        if (!active) return;
+        void syncWindowChromeState().catch(() => {});
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      void unlisten.then((dispose) => dispose?.());
+    };
+  }, [settingsWindow, syncWindowChromeState]);
+
+  const handleMinimizeWindow = useCallback(() => {
+    void settingsWindow.minimize().catch((error) => {
+      logError("settings", "minimize_window_failed", error);
+    });
+  }, [settingsWindow]);
+
+  const handleToggleMaximizeWindow = useCallback(() => {
+    void settingsWindow
+      .toggleMaximize()
+      .then(() => syncWindowChromeState())
+      .catch((error) => {
+        logError("settings", "toggle_maximize_window_failed", error);
+      });
+  }, [settingsWindow, syncWindowChromeState]);
+
+  const handleCloseWindow = useCallback(() => {
+    void settingsWindow.close().catch((error) => {
+      logError("settings", "close_window_failed", error);
+    });
+  }, [settingsWindow]);
+
   return (
     <div
-      className="pinote-settings relative flex h-screen flex-col bg-background text-foreground"
+      className={cn(
+        "pinote-settings relative flex h-screen flex-col bg-background text-foreground",
+        runtimePlatform === "other" &&
+          !windowMaximized &&
+          !windowFullscreen &&
+          "border border-border",
+      )}
       onContextMenuCapture={(event) => event.preventDefault()}
     >
       <div className="flex min-h-0 flex-1">
         <SettingsSidebar
           activeSection={activeSection}
           appVersion={appVersion}
+          macTrafficLightInset={
+            runtimePlatform === "macos" && !windowFullscreen
+          }
           onSelect={setActiveSection}
         />
 
-        <main className="pinote-scrollbar min-w-0 flex-1 overflow-y-auto px-5 py-4">
-          {sectionContent}
-        </main>
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {runtimePlatform === "macos" ? (
+            <div
+              data-tauri-drag-region
+              className="absolute inset-x-0 top-0 z-10 h-4"
+            />
+          ) : (
+            <div className="flex h-8 shrink-0 items-center">
+              <div data-tauri-drag-region className="h-full min-w-0 flex-1" />
+              <SettingsWindowControls
+                platform={runtimePlatform}
+                maximized={windowMaximized}
+                onMinimize={handleMinimizeWindow}
+                onToggleMaximize={handleToggleMaximizeWindow}
+                onClose={handleCloseWindow}
+              />
+            </div>
+          )}
+
+          <main
+            className={cn(
+              "pinote-scrollbar min-w-0 flex-1 overflow-y-auto px-5 pb-4",
+              runtimePlatform === "macos" ? "pt-4" : "pt-1",
+            )}
+          >
+            {sectionContent}
+          </main>
+        </div>
       </div>
 
       <AlertDialog

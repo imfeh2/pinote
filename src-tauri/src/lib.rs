@@ -820,6 +820,11 @@ async fn show_settings_window(
 }
 
 #[tauri::command]
+fn show_windows_snap_overlay() -> Result<(), String> {
+    window::show_windows_snap_overlay()
+}
+
+#[tauri::command]
 async fn show_all_hidden_note_windows(app: tauri::AppHandle) {
     window::show_all_hidden_windows(&app);
 }
@@ -1088,6 +1093,7 @@ pub fn run() {
             note_history::remove_history_records,
             save_note_preferences,
             show_settings_window,
+            show_windows_snap_overlay,
             show_all_hidden_note_windows,
             open_note_window,
             create_note_window,

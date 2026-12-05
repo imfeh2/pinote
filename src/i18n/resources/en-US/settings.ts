@@ -8,6 +8,12 @@ export default {
     retry: "Retry",
     close: "Close",
   },
+  windowControls: {
+    minimize: "Minimize",
+    maximize: "Maximize",
+    restore: "Restore",
+    close: "Close",
+  },
   crash: {
     title: "Something went wrong",
     reload: "Reload",

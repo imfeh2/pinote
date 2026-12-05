@@ -499,14 +499,20 @@ pub fn show_settings_window(
         }
 
         info!("show_settings_window_create_begin");
-        let window = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(url.into()))
+        let builder = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(url.into()))
             .title("Pinote")
             .inner_size(920.0, 620.0)
             .center()
-            .decorations(true)
             .resizable(true)
-            .min_inner_size(760.0, 520.0)
-            .build()?;
+            .min_inner_size(760.0, 520.0);
+        #[cfg(target_os = "macos")]
+        let builder = builder
+            .decorations(true)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.decorations(false);
+        let window = builder.build()?;
         info!("show_settings_window_create_built");
         let _ = window.show();
         let _ = window.set_focus();
@@ -527,6 +533,49 @@ pub fn show_settings_window(
         Err(err) => error!("show_settings_window_failed error={err}"),
     }
     result
+}
+
+#[cfg(target_os = "windows")]
+pub fn show_windows_snap_overlay() -> Result<(), String> {
+    use std::mem::size_of;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_LWIN, VK_Z,
+    };
+
+    let key = |vk: u16, flags: u32| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [
+        key(VK_LWIN, 0),
+        key(VK_Z, 0),
+        key(VK_Z, KEYEVENTF_KEYUP),
+        key(VK_LWIN, KEYEVENTF_KEYUP),
+    ];
+    let sent = unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            size_of::<INPUT>() as i32,
+        )
+    };
+    if sent != inputs.len() as u32 {
+        return Err("failed to open Windows snap layouts".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn show_windows_snap_overlay() -> Result<(), String> {
+    Ok(())
 }
 
 pub fn open_startup_update_window(app: &tauri::AppHandle) {
