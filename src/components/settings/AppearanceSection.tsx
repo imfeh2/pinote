@@ -155,8 +155,7 @@ export function AppearanceSection({
             </div>
             <SettingsNumberInput
               value={settings.editorFontSize}
-              min={12}
-              max={24}
+              min={1}
               step={1}
               suffix="px"
               label={t("appearance.typography.fontSize")}
@@ -186,8 +185,7 @@ export function AppearanceSection({
             </div>
             <SettingsNumberInput
               value={settings.editorLineHeight}
-              min={1.2}
-              max={2.2}
+              min={0.1}
               step={0.1}
               precision={1}
               label={t("appearance.typography.lineHeight")}
@@ -225,7 +223,6 @@ export function AppearanceSection({
             <SettingsNumberInput
               value={settings.editorPaddingX}
               min={0}
-              max={64}
               step={1}
               suffix="px"
               label={t("appearance.spacing.horizontal")}
@@ -241,7 +238,6 @@ export function AppearanceSection({
             <SettingsNumberInput
               value={settings.editorPaddingY}
               min={0}
-              max={64}
               step={1}
               suffix="px"
               label={t("appearance.spacing.vertical")}

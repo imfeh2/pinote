@@ -4,8 +4,8 @@ import { cn } from "@/lib/utils";
 
 interface SettingsNumberInputProps {
   value: number;
-  min: number;
-  max: number;
+  min?: number;
+  max?: number;
   step: number;
   label: string;
   suffix?: string;
@@ -43,7 +43,9 @@ export function SettingsNumberInput({
   }, [value, precision]);
 
   const commit = async (nextValue: number) => {
-    const clamped = Math.min(max, Math.max(min, nextValue));
+    let clamped = nextValue;
+    if (min !== undefined) clamped = Math.max(min, clamped);
+    if (max !== undefined) clamped = Math.min(max, clamped);
     const rounded = Number(clamped.toFixed(precision));
     const request = Symbol();
     pending.current = request;

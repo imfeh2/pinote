@@ -95,3 +95,50 @@ test("continuous stepping uses the current draft while older saves are pending",
     container.remove();
   }
 });
+
+test("optional min and max only clamp the provided bounds", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const update = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const setInputValue = (input: HTMLInputElement, next: string) => {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    if (!setter) throw new Error("Missing native input setter");
+    setter.call(input, next);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsNumberInput
+          value={15}
+          min={1}
+          step={1}
+          label="Font size"
+          onValueChange={update}
+        />,
+      ),
+    );
+    const input = container.querySelector("input");
+    if (!input) throw new Error("Missing number input");
+    await act(async () => setInputValue(input, "8"));
+    expect(update).toHaveBeenLastCalledWith(8);
+    expect(input.value).toBe("8");
+    await act(async () => setInputValue(input, "0"));
+    expect(update).toHaveBeenLastCalledWith(1);
+    expect(input.value).toBe("1");
+    await act(async () => setInputValue(input, "48"));
+    expect(update).toHaveBeenLastCalledWith(48);
+    expect(input.value).toBe("48");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
