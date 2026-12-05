@@ -5,12 +5,9 @@ mod document;
 mod fonts;
 mod legacy_markdown;
 mod lifecycle;
-#[cfg(target_os = "linux")]
-mod linux_webview;
 mod locale;
-#[cfg(target_os = "macos")]
-mod macos_shortcuts;
 mod note_history;
+mod platform;
 mod settings;
 mod shortcut;
 mod storage;
@@ -27,16 +24,9 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-#[cfg(not(target_os = "macos"))]
-use tauri::PhysicalPosition;
 use tauri::{Manager, WebviewWindow};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 use uuid::Uuid;
-#[cfg(target_os = "windows")]
-use winreg::{
-    RegKey,
-    enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE},
-};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 const NOTE_WINDOW_WIDTH: f64 = 400.0;
@@ -51,12 +41,6 @@ const DEFAULT_NOTE_DIRECTORY_NAME: &str = "notes";
 const DEFAULT_HIDE_NOTE_WINDOWS_FROM_TASKBAR: bool = true;
 const LOGS_DIRECTORY_NAME: &str = "logs";
 const LOG_FILE_NAME: &str = "pinote";
-#[cfg(target_os = "windows")]
-const OPEN_WITH_PINOTE_MENU_KEY: &str = "OpenWithPinote";
-#[cfg(target_os = "windows")]
-const OPEN_WITH_PINOTE_EXTENSIONS: [&str; 2] = [".md", ".markdown"];
-#[cfg(target_os = "windows")]
-const PINOTE_MARKDOWN_PROG_ID: &str = "Pinote.Markdown";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,45 +87,6 @@ fn is_markdown_file_path(path: &Path) -> bool {
         })
 }
 
-#[cfg(target_os = "windows")]
-fn normalize_windows_cli_note_path(path: PathBuf) -> PathBuf {
-    use std::path::{Component, Prefix};
-    let mut components = path.components();
-    let Some(Component::Prefix(prefix_component)) = components.next() else {
-        return path;
-    };
-    match prefix_component.kind() {
-        Prefix::VerbatimDisk(letter) => {
-            let mut normalized = PathBuf::from(format!("{}:\\", char::from(letter)));
-            for component in components {
-                if matches!(component, Component::RootDir) {
-                    continue;
-                }
-                normalized.push(component.as_os_str());
-            }
-            normalized
-        }
-        Prefix::VerbatimUNC(server, share) => {
-            let mut normalized = PathBuf::from(r"\\");
-            normalized.push(server);
-            normalized.push(share);
-            for component in components {
-                if matches!(component, Component::RootDir) {
-                    continue;
-                }
-                normalized.push(component.as_os_str());
-            }
-            normalized
-        }
-        _ => path,
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn normalize_windows_cli_note_path(path: PathBuf) -> PathBuf {
-    path
-}
-
 fn resolve_cli_note_path(raw_path: &str, cwd: Option<&Path>) -> Option<String> {
     let trimmed = raw_path.trim();
     if trimmed.is_empty() {
@@ -165,7 +110,7 @@ fn resolve_cli_note_path(raw_path: &str, cwd: Option<&Path>) -> Option<String> {
         Ok(path) => path,
         Err(_) => resolved,
     };
-    let normalized = normalize_windows_cli_note_path(normalized);
+    let normalized = platform::normalize_cli_note_path(normalized);
     Some(normalized.to_string_lossy().into_owned())
 }
 
@@ -555,33 +500,14 @@ async fn open_cli_requests(app: &tauri::AppHandle, requests: Vec<CliOpenNoteRequ
 }
 
 fn shake_existing_window(window: &WebviewWindow) {
-    let Ok(position) = window.outer_position() else {
+    let Ok((base_x, base_y)) = platform::window_coordinate_position(window) else {
         return;
     };
     let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
-    #[cfg(target_os = "macos")]
-    let (base_x, base_y) = {
-        let logical = position.to_logical::<f64>(scale);
-        (logical.x.round() as i32, logical.y.round() as i32)
-    };
-    #[cfg(not(target_os = "macos"))]
-    let (base_x, base_y) = (position.x, position.y);
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
         for offset in EXISTING_WINDOW_SHAKE_OFFSETS {
-            #[cfg(target_os = "macos")]
-            let _ = {
-                let _ = scale;
-                window.set_position(tauri::LogicalPosition::new(
-                    f64::from(base_x + offset),
-                    f64::from(base_y),
-                ))
-            };
-            #[cfg(not(target_os = "macos"))]
-            let _ = window.set_position(PhysicalPosition::new(
-                base_x + (f64::from(offset) * scale).round() as i32,
-                base_y,
-            ));
+            platform::apply_window_shake_offset(&window, base_x, base_y, offset, scale);
             tokio::time::sleep(Duration::from_millis(EXISTING_WINDOW_SHAKE_DELAY_MS)).await;
         }
     });
@@ -614,194 +540,6 @@ pub(crate) fn open_new_note_window(app: &tauri::AppHandle) {
     });
 }
 
-#[cfg(target_os = "windows")]
-fn open_with_pinote_shell_key_path(extension: &str) -> String {
-    format!(
-        r"Software\Classes\SystemFileAssociations\{extension}\shell\{OPEN_WITH_PINOTE_MENU_KEY}"
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn open_with_pinote_command(executable_path: &Path) -> String {
-    let executable = executable_path.to_string_lossy().replace('"', "\\\"");
-    format!("\"{executable}\" \"%1\"")
-}
-
-#[cfg(target_os = "windows")]
-fn open_with_pinote_icon(executable_path: &Path) -> String {
-    let executable = executable_path.to_string_lossy().replace('"', "\\\"");
-    format!("\"{executable}\",0")
-}
-
-#[cfg(target_os = "windows")]
-fn is_open_with_pinote_enabled() -> bool {
-    let classes = RegKey::predef(HKEY_CURRENT_USER);
-    OPEN_WITH_PINOTE_EXTENSIONS.iter().all(|extension| {
-        let path = open_with_pinote_shell_key_path(extension);
-        classes.open_subkey(path).is_ok()
-    })
-}
-
-#[cfg(target_os = "windows")]
-fn set_open_with_pinote_enabled_windows(
-    app: &tauri::AppHandle,
-    enabled: bool,
-) -> Result<(), String> {
-    let classes = RegKey::predef(HKEY_CURRENT_USER);
-    if !enabled {
-        for extension in OPEN_WITH_PINOTE_EXTENSIONS {
-            let path = open_with_pinote_shell_key_path(extension);
-            let _ = classes.delete_subkey_all(path);
-        }
-        info!("open_with_pinote_disabled");
-        return Ok(());
-    }
-
-    let executable_path = std::env::current_exe()
-        .map_err(|error| format!("Failed to resolve executable path: {error}"))?;
-    let command = open_with_pinote_command(&executable_path);
-    let icon = open_with_pinote_icon(&executable_path);
-    let menu_title = locale::current_text(app).open_with_pinote;
-    for extension in OPEN_WITH_PINOTE_EXTENSIONS {
-        let path = open_with_pinote_shell_key_path(extension);
-        let (shell_key, _) = classes
-            .create_subkey(&path)
-            .map_err(|error| format!("Failed to create registry key `{path}`: {error}"))?;
-        shell_key
-            .set_value("", &menu_title)
-            .map_err(|error| format!("Failed to write registry value for `{path}`: {error}"))?;
-        shell_key
-            .set_value("Icon", &icon)
-            .map_err(|error| format!("Failed to write icon value for `{path}`: {error}"))?;
-        let (command_key, _) = shell_key
-            .create_subkey("command")
-            .map_err(|error| format!("Failed to create command key for `{path}`: {error}"))?;
-        command_key
-            .set_value("", &command)
-            .map_err(|error| format!("Failed to write command value for `{path}`: {error}"))?;
-    }
-    info!("open_with_pinote_enabled");
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn markdown_default_extension_key_path(extension: &str) -> String {
-    format!(r"Software\Classes\{extension}")
-}
-
-#[cfg(target_os = "windows")]
-fn markdown_default_prog_id_key_path() -> String {
-    format!(r"Software\Classes\{PINOTE_MARKDOWN_PROG_ID}")
-}
-
-#[cfg(target_os = "windows")]
-fn is_default_markdown_open_enabled_windows() -> bool {
-    let classes = RegKey::predef(HKEY_CURRENT_USER);
-    let prog_id_path = markdown_default_prog_id_key_path();
-    if classes.open_subkey(prog_id_path).is_err() {
-        return false;
-    }
-    OPEN_WITH_PINOTE_EXTENSIONS.iter().all(|extension| {
-        let key_path = markdown_default_extension_key_path(extension);
-        let Ok(extension_key) = classes.open_subkey(key_path) else {
-            return false;
-        };
-        let prog_id = extension_key.get_value::<String, _>("").unwrap_or_default();
-        prog_id.eq_ignore_ascii_case(PINOTE_MARKDOWN_PROG_ID)
-    })
-}
-
-#[cfg(target_os = "windows")]
-fn set_default_markdown_open_enabled_windows(
-    app: &tauri::AppHandle,
-    enabled: bool,
-) -> Result<(), String> {
-    let classes = RegKey::predef(HKEY_CURRENT_USER);
-    let prog_id_path = markdown_default_prog_id_key_path();
-    if !enabled {
-        for extension in OPEN_WITH_PINOTE_EXTENSIONS {
-            let extension_path = markdown_default_extension_key_path(extension);
-            if let Ok(extension_key) =
-                classes.open_subkey_with_flags(&extension_path, KEY_READ | KEY_WRITE)
-            {
-                let current_prog_id = extension_key.get_value::<String, _>("").unwrap_or_default();
-                if current_prog_id.eq_ignore_ascii_case(PINOTE_MARKDOWN_PROG_ID) {
-                    let _ = extension_key.delete_value("");
-                }
-                if let Ok(open_with_key) =
-                    extension_key.open_subkey_with_flags("OpenWithProgids", KEY_READ | KEY_WRITE)
-                {
-                    let _ = open_with_key.delete_value(PINOTE_MARKDOWN_PROG_ID);
-                }
-            }
-        }
-        let _ = classes.delete_subkey_all(&prog_id_path);
-        info!("default_markdown_open_disabled");
-        return Ok(());
-    }
-
-    let executable_path = std::env::current_exe()
-        .map_err(|error| format!("Failed to resolve executable path: {error}"))?;
-    let command = open_with_pinote_command(&executable_path);
-    let icon = open_with_pinote_icon(&executable_path);
-    let file_type = locale::current_text(app).markdown_file_type;
-
-    let (prog_id_key, _) = classes
-        .create_subkey(&prog_id_path)
-        .map_err(|error| format!("Failed to create registry key `{prog_id_path}`: {error}"))?;
-    prog_id_key
-        .set_value("", &file_type)
-        .map_err(|error| format!("Failed to write registry value for `{prog_id_path}`: {error}"))?;
-    let (icon_key, _) = prog_id_key
-        .create_subkey("DefaultIcon")
-        .map_err(|error| format!("Failed to create icon key for `{prog_id_path}`: {error}"))?;
-    icon_key
-        .set_value("", &icon)
-        .map_err(|error| format!("Failed to write icon value for `{prog_id_path}`: {error}"))?;
-    let (command_key, _) = prog_id_key
-        .create_subkey(r"shell\open\command")
-        .map_err(|error| format!("Failed to create command key for `{prog_id_path}`: {error}"))?;
-    command_key
-        .set_value("", &command)
-        .map_err(|error| format!("Failed to write command value for `{prog_id_path}`: {error}"))?;
-
-    for extension in OPEN_WITH_PINOTE_EXTENSIONS {
-        let extension_path = markdown_default_extension_key_path(extension);
-        let (extension_key, _) = classes.create_subkey(&extension_path).map_err(|error| {
-            format!("Failed to create registry key `{extension_path}`: {error}")
-        })?;
-        extension_key
-            .set_value("", &PINOTE_MARKDOWN_PROG_ID)
-            .map_err(|error| {
-                format!("Failed to write registry value for `{extension_path}`: {error}")
-            })?;
-        let (open_with_key, _) =
-            extension_key
-                .create_subkey("OpenWithProgids")
-                .map_err(|error| {
-                    format!("Failed to create OpenWithProgids for `{extension_path}`: {error}")
-                })?;
-        open_with_key
-            .set_value(PINOTE_MARKDOWN_PROG_ID, &"")
-            .map_err(|error| {
-                format!("Failed to write OpenWithProgids for `{extension_path}`: {error}")
-            })?;
-    }
-    info!("default_markdown_open_enabled");
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn sync_windows_shell_locale(app: &tauri::AppHandle) -> Result<(), String> {
-    if is_open_with_pinote_enabled() {
-        set_open_with_pinote_enabled_windows(app, true)?;
-    }
-    if is_default_markdown_open_enabled_windows() {
-        set_default_markdown_open_enabled_windows(app, true)?;
-    }
-    Ok(())
-}
-
 #[tauri::command]
 async fn save_note_preferences(
     app: tauri::AppHandle,
@@ -815,7 +553,7 @@ async fn save_note_preferences(
         .for_window(&label)?;
     document::DocumentService::run(document, move |document| {
         document.check(&label)?;
-        let path = normalize_windows_cli_note_path(document.path().to_path_buf())
+        let path = platform::normalize_cli_note_path(document.path().to_path_buf())
             .to_string_lossy()
             .into_owned();
         let mut state = capture_note_window_state(
@@ -972,14 +710,7 @@ async fn bring_note_windows_back_on_screen(app: tauri::AppHandle) -> Result<usiz
 
 #[tauri::command]
 async fn get_open_with_pinote_enabled() -> Result<bool, String> {
-    #[cfg(target_os = "windows")]
-    {
-        Ok(is_open_with_pinote_enabled())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Ok(false)
-    }
+    Ok(platform::is_open_with_pinote_enabled())
 }
 
 #[tauri::command]
@@ -987,29 +718,12 @@ async fn set_open_with_pinote_enabled(
     app: tauri::AppHandle,
     enabled: bool,
 ) -> Result<bool, String> {
-    #[cfg(target_os = "windows")]
-    {
-        set_open_with_pinote_enabled_windows(&app, enabled)?;
-        Ok(is_open_with_pinote_enabled())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = app;
-        let _ = enabled;
-        Err(String::from("Only supported on Windows"))
-    }
+    platform::set_open_with_pinote_enabled(&app, enabled)
 }
 
 #[tauri::command]
 async fn get_default_markdown_open_enabled() -> Result<bool, String> {
-    #[cfg(target_os = "windows")]
-    {
-        Ok(is_default_markdown_open_enabled_windows())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Ok(false)
-    }
+    Ok(platform::is_default_markdown_open_enabled())
 }
 
 #[tauri::command]
@@ -1017,33 +731,12 @@ async fn set_default_markdown_open_enabled(
     app: tauri::AppHandle,
     enabled: bool,
 ) -> Result<bool, String> {
-    #[cfg(target_os = "windows")]
-    {
-        set_default_markdown_open_enabled_windows(&app, enabled)?;
-        Ok(is_default_markdown_open_enabled_windows())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = app;
-        let _ = enabled;
-        Err(String::from("Only supported on Windows"))
-    }
+    platform::set_default_markdown_open_enabled(&app, enabled)
 }
 
 #[tauri::command]
 fn get_runtime_platform() -> &'static str {
-    #[cfg(target_os = "windows")]
-    {
-        "windows"
-    }
-    #[cfg(target_os = "macos")]
-    {
-        "macos"
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        "other"
-    }
+    platform::runtime_platform_name()
 }
 
 #[tauri::command]
@@ -1070,67 +763,14 @@ async fn sync_native_locale(
     let resolved = locale::resolve_preference(preference);
     locale::set(&app, resolved);
     tray::sync_locale(&app).map_err(|error| error.to_string())?;
-    #[cfg(target_os = "windows")]
-    sync_windows_shell_locale(&app)?;
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-const MACOS_QUIT_MENU_ID: &str = "pinote-macos-quit";
-
-#[cfg(target_os = "macos")]
-fn setup_macos_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
-
-    let quit_item = MenuItem::with_id(
-        app,
-        MACOS_QUIT_MENU_ID,
-        "Quit Pinote",
-        true,
-        Some("CmdOrCtrl+Q"),
-    )?;
-    let app_submenu = SubmenuBuilder::new(app, "Pinote")
-        .about(None)
-        .separator()
-        .services()
-        .separator()
-        .hide()
-        .hide_others()
-        .show_all()
-        .separator()
-        .item(&quit_item)
-        .build()?;
-    let edit_submenu = SubmenuBuilder::new(app, "Edit")
-        .undo()
-        .redo()
-        .separator()
-        .cut()
-        .copy()
-        .paste()
-        .item(&PredefinedMenuItem::select_all(app, None)?)
-        .build()?;
-    let window_submenu = SubmenuBuilder::new(app, "Window")
-        .minimize()
-        .close_window()
-        .build()?;
-    let menu = MenuBuilder::new(app)
-        .items(&[&app_submenu, &edit_submenu, &window_submenu])
-        .build()?;
-    app.set_menu(menu)?;
-    app.on_menu_event(|app, event| {
-        if event.id() == MACOS_QUIT_MENU_ID {
-            app.exit(0);
-        }
-    });
+    platform::sync_locale(&app)?;
     Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let startup_cli = cli::parse_startup();
-    let builder = tauri::Builder::default();
-    #[cfg(target_os = "linux")]
-    let builder = builder.plugin(linux_webview::init());
+    let builder = platform::configure_builder(tauri::Builder::default());
     builder
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_opener::init())
@@ -1238,15 +878,8 @@ pub fn run() {
             let native_locale = locale::resolve_preference(language);
             handle.manage(locale::NativeLocaleState::new(native_locale));
             tray::setup_tray(&handle)?;
-            #[cfg(target_os = "macos")]
-            setup_macos_menu(&handle)?;
-            #[cfg(target_os = "windows")]
-            if let Err(err) = sync_windows_shell_locale(&handle) {
-                error!("sync_windows_shell_locale_failed error={err}");
-            }
+            platform::setup_app(&handle)?;
             shortcut::setup_shortcuts(&handle)?;
-            #[cfg(target_os = "macos")]
-            macos_shortcuts::install_local_shortcut_monitor(&handle);
             window::open_startup_update_window(&handle);
             handle.manage(context_menu::ContextMenuTarget::default());
             if let Err(error) = context_menu::create_context_menu_window(&handle) {
@@ -1284,39 +917,20 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| match event {
+        .run(|app, event| match &event {
             tauri::RunEvent::ExitRequested { api, code, .. } => {
                 if app
                     .state::<document::DocumentService>()
                     .lifecycle
-                    .confirmed(code)
+                    .confirmed(*code)
                 {
                     return;
                 }
                 api.prevent_exit();
-                if let Some(code) = code {
+                if let Some(code) = *code {
                     lifecycle::request_exit(app, code);
                 }
             }
-            #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen {
-                has_visible_windows,
-                ..
-            } => {
-                if !has_visible_windows && !window::restore_latest_hidden_window(app) {
-                    open_new_note_window(app);
-                }
-            }
-            #[cfg(target_os = "macos")]
-            tauri::RunEvent::Opened { urls } => {
-                let files: Vec<String> = urls
-                    .into_iter()
-                    .filter_map(|url| url.to_file_path().ok())
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .collect();
-                let requests = parse_cli_open_note_requests(&files, None);
-                open_cli_note_windows(app, requests);
-            }
-            _ => {}
+            _ => platform::handle_run_event(app, &event),
         });
 }

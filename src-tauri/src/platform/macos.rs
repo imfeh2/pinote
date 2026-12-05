@@ -1,0 +1,258 @@
+use std::path::PathBuf;
+use tauri::{
+    LogicalPosition, PhysicalPosition, PhysicalSize, TitleBarStyle, WebviewWindow,
+    WebviewWindowBuilder,
+};
+
+use super::{ContextMenuPlacement, CoordinateRect, macos_shortcuts};
+use crate::{
+    open_cli_note_windows, open_new_note_window, parse_cli_open_note_requests, window,
+    window_state::{MonitorArea, WindowBounds},
+};
+
+const MACOS_QUIT_MENU_ID: &str = "pinote-macos-quit";
+
+pub fn runtime_platform_name() -> &'static str {
+    "macos"
+}
+
+pub fn configure_builder(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
+}
+
+fn setup_macos_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
+
+    let quit_item = MenuItem::with_id(
+        app,
+        MACOS_QUIT_MENU_ID,
+        "Quit Pinote",
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
+    let app_submenu = SubmenuBuilder::new(app, "Pinote")
+        .about(None)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .item(&quit_item)
+        .build()?;
+    let edit_submenu = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .item(&PredefinedMenuItem::select_all(app, None)?)
+        .build()?;
+    let window_submenu = SubmenuBuilder::new(app, "Window")
+        .minimize()
+        .close_window()
+        .build()?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&app_submenu, &edit_submenu, &window_submenu])
+        .build()?;
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id() == MACOS_QUIT_MENU_ID {
+            app.exit(0);
+        }
+    });
+    Ok(())
+}
+
+pub fn setup_app(app: &tauri::AppHandle) -> tauri::Result<()> {
+    setup_macos_menu(app)?;
+    macos_shortcuts::install_local_shortcut_monitor(app);
+    Ok(())
+}
+
+pub fn sync_locale(_app: &tauri::AppHandle) -> Result<(), String> {
+    Ok(())
+}
+
+pub fn handle_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
+    match event {
+        tauri::RunEvent::Reopen {
+            has_visible_windows,
+            ..
+        } => {
+            if !has_visible_windows && !window::restore_latest_hidden_window(app) {
+                open_new_note_window(app);
+            }
+        }
+        tauri::RunEvent::Opened { urls } => {
+            let files: Vec<String> = urls
+                .iter()
+                .filter_map(|url| url.to_file_path().ok())
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
+            let requests = parse_cli_open_note_requests(&files, None);
+            open_cli_note_windows(app, requests);
+        }
+        _ => {}
+    }
+}
+
+pub fn attach_parent_console() {}
+
+pub fn normalize_cli_note_path(path: PathBuf) -> PathBuf {
+    path
+}
+
+pub fn is_open_with_pinote_enabled() -> bool {
+    false
+}
+
+pub fn set_open_with_pinote_enabled(
+    _app: &tauri::AppHandle,
+    _enabled: bool,
+) -> Result<bool, String> {
+    Err(String::from("Only supported on Windows"))
+}
+
+pub fn is_default_markdown_open_enabled() -> bool {
+    false
+}
+
+pub fn set_default_markdown_open_enabled(
+    _app: &tauri::AppHandle,
+    _enabled: bool,
+) -> Result<bool, String> {
+    Err(String::from("Only supported on Windows"))
+}
+
+pub fn show_snap_overlay() -> Result<(), String> {
+    Ok(())
+}
+
+pub fn monitor_work_area(monitor: &tauri::Monitor) -> CoordinateRect {
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor().max(1.0);
+    CoordinateRect {
+        x: (f64::from(area.position.x) / scale).round() as i64,
+        y: (f64::from(area.position.y) / scale).round() as i64,
+        width: (f64::from(area.size.width) / scale).round() as i64,
+        height: (f64::from(area.size.height) / scale).round() as i64,
+    }
+}
+
+pub fn monitor_area(monitor: &tauri::Monitor) -> MonitorArea {
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor().max(1.0);
+    MonitorArea {
+        name: monitor.name().cloned().unwrap_or_default(),
+        x: (f64::from(area.position.x) / scale).round() as i32,
+        y: (f64::from(area.position.y) / scale).round() as i32,
+        width: (f64::from(area.size.width) / scale).round().max(0.0) as u32,
+        height: (f64::from(area.size.height) / scale).round().max(0.0) as u32,
+        scale_factor: 1.0,
+    }
+}
+
+pub fn window_coordinate_position(window: &WebviewWindow) -> Result<(i32, i32), String> {
+    let position = window
+        .outer_position()
+        .map_err(|error| format!("Failed to read window position: {error}"))?;
+    let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+    let logical = position.to_logical::<f64>(scale);
+    Ok((logical.x.round() as i32, logical.y.round() as i32))
+}
+
+pub fn window_coordinate_rect(
+    window: &WebviewWindow,
+) -> Result<(PhysicalPosition<i32>, PhysicalSize<u32>), String> {
+    let raw_position = window
+        .outer_position()
+        .map_err(|error| format!("Failed to read window position: {error}"))?;
+    let raw_size = window
+        .outer_size()
+        .map_err(|error| format!("Failed to read window size: {error}"))?;
+    let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+    let logical_pos = raw_position.to_logical::<f64>(scale);
+    let logical_size = raw_size.to_logical::<f64>(scale);
+    Ok((
+        PhysicalPosition::new(logical_pos.x.round() as i32, logical_pos.y.round() as i32),
+        PhysicalSize::new(
+            logical_size.width.round().max(1.0) as u32,
+            logical_size.height.round().max(1.0) as u32,
+        ),
+    ))
+}
+
+pub fn set_window_coordinate_position(
+    window: &WebviewWindow,
+    x: i32,
+    y: i32,
+) -> Result<(), String> {
+    window
+        .set_position(LogicalPosition::new(f64::from(x), f64::from(y)))
+        .map_err(|error| format!("Failed to set window position: {error}"))
+}
+
+pub fn apply_window_shake_offset(
+    window: &WebviewWindow,
+    base_x: i32,
+    base_y: i32,
+    offset: i32,
+    _scale: f64,
+) {
+    let _ = window.set_position(LogicalPosition::new(
+        f64::from(base_x + offset),
+        f64::from(base_y),
+    ));
+}
+
+pub fn configure_note_window_builder<'a>(
+    builder: WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+    restored_bounds: Option<&WindowBounds>,
+) -> WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    if let Some(restored) = restored_bounds {
+        builder.position(f64::from(restored.x), f64::from(restored.y))
+    } else {
+        builder
+    }
+}
+
+pub fn configure_settings_window_builder<'a>(
+    builder: WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+) -> WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    builder
+        .decorations(true)
+        .title_bar_style(TitleBarStyle::Overlay)
+        .hidden_title(true)
+}
+
+pub fn resolve_context_menu_placement(
+    app: &tauri::AppHandle,
+    target: &WebviewWindow,
+    menu_logical_size: (f64, f64),
+    screen_x: f64,
+    screen_y: f64,
+) -> Result<ContextMenuPlacement, String> {
+    let fail = |error: tauri::Error| format!("failed to open context menu: {error}");
+    let pointer = (screen_x.round() as i64, screen_y.round() as i64);
+    let monitor = match app.monitor_from_point(screen_x, screen_y).map_err(fail)? {
+        Some(monitor) => Some(monitor),
+        None => target.current_monitor().map_err(fail)?,
+    };
+    let size = (
+        menu_logical_size.0.round() as i64,
+        menu_logical_size.1.round() as i64,
+    );
+    let work_area = monitor.as_ref().map(monitor_work_area);
+    Ok(ContextMenuPlacement {
+        pointer,
+        size,
+        work_area,
+    })
+}
+
+pub fn set_context_menu_position(menu: &WebviewWindow, x: i64, y: i64) -> Result<(), tauri::Error> {
+    menu.set_position(LogicalPosition::new(x as f64, y as f64))
+}

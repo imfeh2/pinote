@@ -35,7 +35,7 @@ pub enum CliAction {
 
 pub fn parse_startup() -> Cli {
     Cli::try_parse().unwrap_or_else(|error| {
-        attach_parent_console();
+        crate::platform::attach_parent_console();
         error.exit()
     })
 }
@@ -49,23 +49,6 @@ pub fn parse_forwarded(argv: &[String]) -> Option<Cli> {
         }
     }
 }
-
-#[cfg(target_os = "windows")]
-fn attach_parent_console() {
-    use windows_sys::Win32::{
-        Foundation::INVALID_HANDLE_VALUE,
-        System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE},
-    };
-    unsafe {
-        let handle = GetStdHandle(STD_OUTPUT_HANDLE);
-        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
-            AttachConsole(ATTACH_PARENT_PROCESS);
-        }
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn attach_parent_console() {}
 
 pub fn run(app: &tauri::AppHandle, action: CliAction) {
     match action {

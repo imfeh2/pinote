@@ -414,7 +414,7 @@ impl DocumentService {
         let document = self.for_path(source.clone()).await?;
         let binding = document.clone();
         Self::run(document, move |document| {
-            let path = crate::normalize_windows_cli_note_path(document.path().to_path_buf())
+            let path = crate::platform::normalize_cli_note_path(document.path().to_path_buf())
                 .to_string_lossy()
                 .into_owned();
             let service = app.state::<DocumentService>();

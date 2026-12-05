@@ -1,10 +1,11 @@
 use log::{error, info};
 use std::time::Duration;
 use tauri::{
-    Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder,
+    Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
 };
 
+use crate::platform::{self, CoordinateRect as ScreenRect};
 use crate::window_state::{
     self, MonitorArea, UpdateWindowStateOptions, WindowBounds, WindowVisibility,
 };
@@ -23,76 +24,8 @@ const EXISTING_WINDOW_SHAKE_OFFSETS: [i32; 8] = [0, 14, -12, 10, -8, 6, -4, 0];
 const EXISTING_WINDOW_SHAKE_DELAY_MS: u64 = 14;
 const STARTUP_UPDATE_WINDOW_LABEL: &str = "startup-update";
 
-#[derive(Clone, Copy)]
-struct ScreenRect {
-    x: i64,
-    y: i64,
-    width: i64,
-    height: i64,
-}
-
-impl ScreenRect {
-    fn right(self) -> i64 {
-        self.x + self.width
-    }
-
-    fn bottom(self) -> i64 {
-        self.y + self.height
-    }
-}
-
 fn is_note_window_label(label: &str) -> bool {
     label.starts_with(NOTE_WINDOW_PREFIX)
-}
-
-fn monitor_work_area(monitor: &tauri::Monitor) -> ScreenRect {
-    let area = monitor.work_area();
-    #[cfg(target_os = "macos")]
-    {
-        let scale = monitor.scale_factor().max(1.0);
-        ScreenRect {
-            x: (f64::from(area.position.x) / scale).round() as i64,
-            y: (f64::from(area.position.y) / scale).round() as i64,
-            width: (f64::from(area.size.width) / scale).round() as i64,
-            height: (f64::from(area.size.height) / scale).round() as i64,
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        ScreenRect {
-            x: i64::from(area.position.x),
-            y: i64::from(area.position.y),
-            width: i64::from(area.size.width),
-            height: i64::from(area.size.height),
-        }
-    }
-}
-
-fn monitor_area(monitor: &tauri::Monitor) -> MonitorArea {
-    let area = monitor.work_area();
-    #[cfg(target_os = "macos")]
-    {
-        let scale = monitor.scale_factor().max(1.0);
-        MonitorArea {
-            name: monitor.name().cloned().unwrap_or_default(),
-            x: (f64::from(area.position.x) / scale).round() as i32,
-            y: (f64::from(area.position.y) / scale).round() as i32,
-            width: (f64::from(area.size.width) / scale).round().max(0.0) as u32,
-            height: (f64::from(area.size.height) / scale).round().max(0.0) as u32,
-            scale_factor: 1.0,
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        MonitorArea {
-            name: monitor.name().cloned().unwrap_or_default(),
-            x: area.position.x,
-            y: area.position.y,
-            width: area.size.width,
-            height: area.size.height,
-            scale_factor: monitor.scale_factor(),
-        }
-    }
 }
 
 pub fn monitor_areas(
@@ -102,20 +35,18 @@ pub fn monitor_areas(
         .available_monitors()
         .map_err(|error| format!("Failed to read monitors: {error}"))?
         .iter()
-        .map(monitor_area)
+        .map(platform::monitor_area)
         .collect();
     let primary = app
         .primary_monitor()
         .map_err(|error| format!("Failed to read primary monitor: {error}"))?
         .as_ref()
-        .map(monitor_area);
+        .map(platform::monitor_area);
     Ok((monitors, primary))
 }
 
 pub fn capture_window_bounds(window: &WebviewWindow) -> Result<WindowBounds, String> {
-    let position = window
-        .outer_position()
-        .map_err(|error| format!("Failed to read window position: {error}"))?;
+    let (x, y) = platform::window_coordinate_position(window)?;
     let scale_factor = window
         .scale_factor()
         .map_err(|error| format!("Failed to read window scale factor: {error}"))?;
@@ -127,14 +58,7 @@ pub fn capture_window_bounds(window: &WebviewWindow) -> Result<WindowBounds, Str
         .current_monitor()
         .map_err(|error| format!("Failed to read window monitor: {error}"))?
         .as_ref()
-        .map(monitor_area);
-    #[cfg(target_os = "macos")]
-    let (x, y) = {
-        let logical = position.to_logical::<f64>(scale_factor.max(1.0));
-        (logical.x.round() as i32, logical.y.round() as i32)
-    };
-    #[cfg(not(target_os = "macos"))]
-    let (x, y) = (position.x, position.y);
+        .map(platform::monitor_area);
     Ok(WindowBounds {
         x,
         y,
@@ -144,16 +68,8 @@ pub fn capture_window_bounds(window: &WebviewWindow) -> Result<WindowBounds, Str
     })
 }
 
-fn set_window_coordinate_position(window: &WebviewWindow, x: i32, y: i32) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    let result = window.set_position(LogicalPosition::new(f64::from(x), f64::from(y)));
-    #[cfg(not(target_os = "macos"))]
-    let result = window.set_position(PhysicalPosition::new(x, y));
-    result.map_err(|error| format!("Failed to set window position: {error}"))
-}
-
 fn apply_window_bounds(window: &WebviewWindow, restored: &WindowBounds) -> Result<(), String> {
-    set_window_coordinate_position(window, restored.x, restored.y)?;
+    platform::set_window_coordinate_position(window, restored.x, restored.y)?;
     window
         .set_size(LogicalSize::new(restored.width, restored.height))
         .map_err(|error| format!("Failed to set window size: {error}"))
@@ -164,7 +80,7 @@ fn available_work_areas(app: &tauri::AppHandle) -> Result<Vec<ScreenRect>, Strin
         .available_monitors()
         .map_err(|error| format!("Failed to read monitors: {error}"))?
         .into_iter()
-        .map(|monitor| monitor_work_area(&monitor))
+        .map(|monitor| platform::monitor_work_area(&monitor))
         .filter(|area| area.width > 0 && area.height > 0)
         .collect::<Vec<_>>();
     areas.sort_by_key(|area| (area.x, area.y, area.width, area.height));
@@ -255,34 +171,17 @@ pub fn bring_note_windows_back_on_screen(app: &tauri::AppHandle) -> usize {
     windows.sort_by(|left, right| left.0.cmp(&right.0));
     let mut moved = 0usize;
     for (label, window) in windows {
-        let Ok(raw_position) = window.outer_position() else {
+        let Ok((position, size)) = platform::window_coordinate_rect(&window) else {
             continue;
         };
-        let Ok(raw_size) = window.outer_size() else {
-            continue;
-        };
-        #[cfg(target_os = "macos")]
-        let (position, size) = {
-            let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
-            let logical_pos = raw_position.to_logical::<f64>(scale);
-            let logical_size = raw_size.to_logical::<f64>(scale);
-            (
-                PhysicalPosition::new(logical_pos.x.round() as i32, logical_pos.y.round() as i32),
-                tauri::PhysicalSize::new(
-                    logical_size.width.round().max(1.0) as u32,
-                    logical_size.height.round().max(1.0) as u32,
-                ),
-            )
-        };
-        #[cfg(not(target_os = "macos"))]
-        let (position, size) = (raw_position, raw_size);
         let rect = window_rect(position, size);
         if areas.iter().any(|area| rects_intersect(rect, *area)) {
             continue;
         }
         let target_area = nearest_work_area(position, size, &areas);
         let next_position = recovery_position(target_area, size, moved);
-        if let Err(err) = set_window_coordinate_position(&window, next_position.x, next_position.y)
+        if let Err(err) =
+            platform::set_window_coordinate_position(&window, next_position.x, next_position.y)
         {
             error!("bring_note_window_back_move_failed window_id={label:?} error={err}");
             continue;
@@ -324,17 +223,10 @@ fn shake_visible_note_windows_simultaneously(app: &tauri::AppHandle) {
         let Some(window) = app.get_webview_window(&label) else {
             continue;
         };
-        let Ok(position) = window.outer_position() else {
+        let Ok((base_x, base_y)) = platform::window_coordinate_position(&window) else {
             continue;
         };
         let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
-        #[cfg(target_os = "macos")]
-        let (base_x, base_y) = {
-            let logical = position.to_logical::<f64>(scale);
-            (logical.x.round() as i32, logical.y.round() as i32)
-        };
-        #[cfg(not(target_os = "macos"))]
-        let (base_x, base_y) = (position.x, position.y);
         windows.push((window, base_x, base_y, scale));
     }
     if windows.is_empty() {
@@ -343,19 +235,7 @@ fn shake_visible_note_windows_simultaneously(app: &tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         for offset in EXISTING_WINDOW_SHAKE_OFFSETS {
             for (window, base_x, base_y, scale) in &windows {
-                #[cfg(target_os = "macos")]
-                let _ = {
-                    let _ = scale;
-                    window.set_position(LogicalPosition::new(
-                        f64::from(*base_x + offset),
-                        f64::from(*base_y),
-                    ))
-                };
-                #[cfg(not(target_os = "macos"))]
-                let _ = window.set_position(PhysicalPosition::new(
-                    *base_x + (f64::from(offset) * *scale).round() as i32,
-                    *base_y,
-                ));
+                platform::apply_window_shake_offset(window, *base_x, *base_y, offset, *scale);
             }
             tokio::time::sleep(Duration::from_millis(EXISTING_WINDOW_SHAKE_DELAY_MS)).await;
         }
@@ -580,13 +460,7 @@ pub fn show_settings_window(
             .center()
             .resizable(true)
             .min_inner_size(760.0, 520.0);
-        #[cfg(target_os = "macos")]
-        let builder = builder
-            .decorations(true)
-            .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .hidden_title(true);
-        #[cfg(not(target_os = "macos"))]
-        let builder = builder.decorations(false);
+        let builder = platform::configure_settings_window_builder(builder);
         let window = builder.build()?;
         info!("show_settings_window_create_built");
         let _ = window.show();
@@ -610,47 +484,8 @@ pub fn show_settings_window(
     result
 }
 
-#[cfg(target_os = "windows")]
 pub fn show_windows_snap_overlay() -> Result<(), String> {
-    use std::mem::size_of;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_LWIN, VK_Z,
-    };
-
-    let key = |vk: u16, flags: u32| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: vk,
-                wScan: 0,
-                dwFlags: flags,
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    };
-    let inputs = [
-        key(VK_LWIN, 0),
-        key(VK_Z, 0),
-        key(VK_Z, KEYEVENTF_KEYUP),
-        key(VK_LWIN, KEYEVENTF_KEYUP),
-    ];
-    let sent = unsafe {
-        SendInput(
-            inputs.len() as u32,
-            inputs.as_ptr(),
-            size_of::<INPUT>() as i32,
-        )
-    };
-    if sent != inputs.len() as u32 {
-        return Err("failed to open Windows snap layouts".to_string());
-    }
-    Ok(())
-}
-
-#[cfg(not(target_os = "windows"))]
-pub fn show_windows_snap_overlay() -> Result<(), String> {
-    Ok(())
+    platform::show_snap_overlay()
 }
 
 pub fn open_startup_update_window(app: &tauri::AppHandle) {
@@ -787,7 +622,7 @@ pub fn build_note_window(
         info!(
             "open_note_window_create_begin window_id={window_id:?} width={initial_width} height={initial_height}"
         );
-        let mut builder = WebviewWindowBuilder::new(&app, &window_id, WebviewUrl::App(url.into()))
+        let builder = WebviewWindowBuilder::new(&app, &window_id, WebviewUrl::App(url.into()))
             .title(format!("Pinote - {normalized_note_id}"))
             .inner_size(initial_width, initial_height)
             .min_inner_size(NOTE_WINDOW_MIN_WIDTH, NOTE_WINDOW_MIN_HEIGHT)
@@ -797,13 +632,12 @@ pub fn build_note_window(
             .always_on_top(options.always_on_top.unwrap_or(false))
             .skip_taskbar(skip_taskbar)
             .visible(false);
-        #[cfg(target_os = "macos")]
-        if let Some(restored) = restored_bounds.as_ref() {
-            builder = builder.position(f64::from(restored.x), f64::from(restored.y));
-        }
-        if center_on_create && restored_bounds.is_none() {
-            builder = builder.center();
-        }
+        let builder = platform::configure_note_window_builder(builder, restored_bounds.as_ref());
+        let builder = if center_on_create && restored_bounds.is_none() {
+            builder.center()
+        } else {
+            builder
+        };
         let window = builder
             .build()
             .map_err(|error| format!("Failed to create note window: {error}"))?;
