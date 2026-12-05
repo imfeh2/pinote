@@ -343,7 +343,10 @@ pub fn toggle_visible_note_windows(app: &tauri::AppHandle) {
 }
 
 pub fn restore_latest_hidden_window(app: &tauri::AppHandle) -> bool {
-    if let Ok(Some(state)) = window_state::get_most_recent_hidden_window_state(app) {
+    let Ok(states) = window_state::list_hidden_window_states_newest_first(app) else {
+        return false;
+    };
+    for state in states {
         info!(
             "restore_latest_hidden_window_requested window_id={:?}",
             state.window_id
@@ -353,7 +356,7 @@ pub fn restore_latest_hidden_window(app: &tauri::AppHandle) -> bool {
                 "restore_latest_hidden_window_missing_window window_id={:?}",
                 state.window_id
             );
-            return false;
+            continue;
         };
         let _ = window_state::set_window_visibility(
             app,

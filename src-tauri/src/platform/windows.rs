@@ -116,6 +116,15 @@ pub fn normalize_cli_note_path(path: PathBuf) -> PathBuf {
     }
 }
 
+pub fn normalize_path_key(path: &Path) -> PathBuf {
+    PathBuf::from(
+        normalize_cli_note_path(path.to_path_buf())
+            .to_string_lossy()
+            .to_lowercase()
+            .replace('/', "\\"),
+    )
+}
+
 fn open_with_pinote_shell_key_path(extension: &str) -> String {
     format!(
         r"Software\Classes\SystemFileAssociations\{extension}\shell\{OPEN_WITH_PINOTE_MENU_KEY}"

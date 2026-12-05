@@ -283,12 +283,16 @@ fn pending_count(data_directory: &Path, notes_directory: Option<&Path>) -> io::R
     Ok(count)
 }
 
+#[cfg(test)]
 struct Migration {
     converted: usize,
     failed: usize,
 }
 
-fn migrate_notes(data_directory: &Path, notes_directory: Option<&Path>) -> io::Result<Migration> {
+fn ensure_migration_plan(
+    data_directory: &Path,
+    notes_directory: Option<&Path>,
+) -> io::Result<Vec<PlannedNote>> {
     let progress = data_directory.join(PROGRESS_FILE_NAME);
     if !progress.exists() {
         let planned = scan_notes(notes_directory)?;
@@ -297,17 +301,25 @@ fn migrate_notes(data_directory: &Path, notes_directory: Option<&Path>) -> io::R
             &serde_json::to_vec(&planned).map_err(io::Error::other)?,
         )?;
     }
+    read_progress(&progress)
+}
+
+fn convert_single_note(note: &PlannedNote) -> io::Result<bool> {
+    match conversion_of(note)? {
+        Some(converted) => {
+            crate::storage::replace_user_file(&note.path, converted.as_bytes())?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+#[cfg(test)]
+fn migrate_notes(data_directory: &Path, notes_directory: Option<&Path>) -> io::Result<Migration> {
     let mut count = 0;
     let mut failed = 0;
-    for note in read_progress(&progress)? {
-        let result = conversion_of(&note).and_then(|converted| match converted {
-            Some(converted) => {
-                crate::storage::replace_file(&note.path, converted.as_bytes())?;
-                Ok(true)
-            }
-            None => Ok(false),
-        });
-        match result {
+    for note in ensure_migration_plan(data_directory, notes_directory)? {
+        match convert_single_note(&note) {
             Ok(true) => count += 1,
             Ok(false) => {}
             Err(error) => {
@@ -403,24 +415,54 @@ fn complete(app: &tauri::AppHandle, data_directory: &Path) -> io::Result<()> {
 
 #[tauri::command]
 pub async fn convert_legacy_notes(app: tauri::AppHandle) -> Result<usize, String> {
-    tauri::async_runtime::spawn_blocking(move || -> io::Result<usize> {
-        let locations = locations(&app)?;
-        let migration = migrate_notes(
-            &locations.data_directory,
-            locations.notes_directory.as_deref(),
-        )?;
-        info!(
-            "legacy_markdown_migrated converted={} failed={}",
-            migration.converted, migration.failed
-        );
-        if migration.failed == 0 {
-            complete(&app, &locations.data_directory)?;
-        }
-        Ok(migration.failed)
+    let locations = locations(&app).map_err(|error| error.to_string())?;
+    let data_dir = locations.data_directory.clone();
+    let notes_dir = locations.notes_directory.clone();
+    let plan = tauri::async_runtime::spawn_blocking(move || {
+        ensure_migration_plan(&data_dir, notes_dir.as_deref())
     })
     .await
     .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+
+    let service = app.state::<crate::document::DocumentService>();
+    let _operation_guard = service.lifecycle.operations.read().await;
+    let mut converted = 0usize;
+    let mut failed = 0usize;
+    for note in plan {
+        let note_path = note.path.to_string_lossy().into_owned();
+        let display_path = note.path.clone();
+        let outcome = match service.for_path(note_path).await {
+            Ok(document) => {
+                crate::document::DocumentService::run(document, move |_doc| {
+                    convert_single_note(&note).map_err(Into::into)
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        match outcome {
+            Ok(true) => converted += 1,
+            Ok(false) => {}
+            Err(error) => {
+                failed += 1;
+                error!(
+                    "legacy_markdown_note_failed path={} error={error}",
+                    display_path.display()
+                );
+            }
+        }
+    }
+    info!("legacy_markdown_migrated converted={converted} failed={failed}");
+    if failed == 0 {
+        let data_dir = locations.data_directory;
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn_blocking(move || complete(&app_clone, &data_dir))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(failed)
 }
 
 #[tauri::command]

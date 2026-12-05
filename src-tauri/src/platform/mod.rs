@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder};
 
 use crate::window_state::{MonitorArea, WindowBounds};
@@ -197,6 +197,10 @@ pub fn attach_parent_console() {
 
 pub fn normalize_cli_note_path(path: PathBuf) -> PathBuf {
     imp::normalize_cli_note_path(path)
+}
+
+pub fn normalize_path_key(path: &Path) -> PathBuf {
+    imp::normalize_path_key(path)
 }
 
 pub fn is_open_with_pinote_enabled() -> bool {

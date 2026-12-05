@@ -1,4 +1,8 @@
-use std::path::PathBuf;
+use std::{
+    ffi::{CString, c_char, c_int, c_long},
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
 use tauri::{
     LogicalPosition, PhysicalPosition, PhysicalSize, TitleBarStyle, WebviewWindow,
     WebviewWindowBuilder,
@@ -143,6 +147,35 @@ pub fn attach_parent_console() {}
 
 pub fn normalize_cli_note_path(path: PathBuf) -> PathBuf {
     path
+}
+
+fn is_case_insensitive_volume(path: &Path) -> bool {
+    // macOS <sys/unistd.h> 中 _PC_CASE_SENSITIVE 的常量值为 11
+    const PC_CASE_SENSITIVE: c_int = 11;
+    unsafe extern "C" {
+        fn pathconf(path: *const c_char, name: c_int) -> c_long;
+    }
+
+    let mut probe = Some(path);
+    while let Some(current) = probe {
+        if current.exists() {
+            let Ok(c_path) = CString::new(current.as_os_str().as_bytes()) else {
+                return false;
+            };
+            let result = unsafe { pathconf(c_path.as_ptr(), PC_CASE_SENSITIVE) };
+            return result == 0;
+        }
+        probe = current.parent();
+    }
+    false
+}
+
+pub fn normalize_path_key(path: &Path) -> PathBuf {
+    if is_case_insensitive_volume(path) {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    } else {
+        path.to_path_buf()
+    }
 }
 
 pub fn is_open_with_pinote_enabled() -> bool {

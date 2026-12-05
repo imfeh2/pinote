@@ -628,10 +628,12 @@ pub fn get_window_state_by_note_path(
     Ok(cache.windows.get(&build_note_cache_key(note_path)).cloned())
 }
 
-pub fn get_most_recent_hidden_window_state(
+pub fn list_hidden_window_states_newest_first(
     app: &tauri::AppHandle,
-) -> Result<Option<CachedWindowState>, String> {
+) -> Result<Vec<CachedWindowState>, String> {
     let cache = read_cache(app)?;
+    let mut states = Vec::new();
+    let mut seen = HashSet::new();
     for cache_key in cache.hidden_stack.iter().rev() {
         let Some(state) = cache.windows.get(cache_key) else {
             continue;
@@ -639,9 +641,12 @@ pub fn get_most_recent_hidden_window_state(
         if state.visibility != WindowVisibility::Hidden {
             continue;
         }
-        return Ok(Some(state.clone()));
+        if !seen.insert(state.window_id.clone()) {
+            continue;
+        }
+        states.push(state.clone());
     }
-    Ok(None)
+    Ok(states)
 }
 
 pub fn list_hidden_window_ids(app: &tauri::AppHandle) -> Result<Vec<String>, String> {

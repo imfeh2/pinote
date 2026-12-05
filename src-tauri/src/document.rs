@@ -81,19 +81,7 @@ pub struct EndResult {
 }
 
 pub(crate) fn path_key(path: &Path) -> PathBuf {
-    #[cfg(windows)]
-    {
-        PathBuf::from(
-            crate::platform::normalize_cli_note_path(path.to_path_buf())
-                .to_string_lossy()
-                .to_lowercase()
-                .replace('/', "\\"),
-        )
-    }
-    #[cfg(not(windows))]
-    {
-        path.to_path_buf()
-    }
+    crate::platform::normalize_path_key(path)
 }
 
 pub(crate) fn storage_key(path: &str) -> String {
