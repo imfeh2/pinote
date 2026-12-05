@@ -1,7 +1,5 @@
 - Removed upper bounds on font size, line height, and padding, and allowed smaller font sizes and line heights.
-- Fixed right-click dragging and opening the context menu on macOS when right-button drag is enabled.
 - Added a custom title bar for the settings window adapted to macOS, Windows, and Linux.
-- Fixed text selection not working in the note editor on macOS.
 - Improved text selection highlight contrast in both light and dark themes.
-- Fixed Option-based note shortcuts failing to match or inserting special characters on macOS.
+- Adapted the macOS experience across text selection, right-click dragging and context menu placement, Option shortcuts and key labels, trackpad wheel and multi-display window bounds, IME handling, and Command+Q quit, Dock reopen, and file open events.
 - Fixed external change watching failing for notes inside hidden directories on macOS and Linux.
