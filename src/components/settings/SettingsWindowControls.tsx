@@ -1,6 +1,7 @@
 import { Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { getPlatformCapabilities } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { type RuntimePlatform, showWindowsSnapOverlay } from "@/lib/windowApi";
 
@@ -40,9 +41,10 @@ export function SettingsWindowControls({
     };
   }, []);
 
-  if (platform === "macos") return null;
+  const capabilities = getPlatformCapabilities(platform);
+  if (capabilities.usesNativeOverlayTitleBar) return null;
 
-  const isWindows = platform === "windows";
+  const isWindows = capabilities.supportsWindowsSnapOverlay;
   const maximizeLabel = maximized
     ? t("windowControls.restore")
     : t("windowControls.maximize");

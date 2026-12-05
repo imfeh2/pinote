@@ -40,6 +40,10 @@ import {
   searchNoteHistory,
 } from "@/lib/noteHistory";
 import { resolveDefaultNotesDirectory } from "@/lib/notes";
+import {
+  getPlatformCapabilities,
+  useResolvedRuntimePlatform,
+} from "@/lib/platform";
 import { normalizeShortcut } from "@/lib/shortcuts";
 import {
   checkForUpdates,
@@ -54,9 +58,7 @@ import {
   bringNoteWindowsBackOnScreen,
   getDefaultMarkdownOpenEnabled,
   getOpenWithPinoteEnabled,
-  getRuntimePlatform,
   openNoteWindow,
-  type RuntimePlatform,
   setDefaultMarkdownOpenEnabled,
   setGlobalShortcuts,
   setNoteWindowsSkipTaskbar,
@@ -79,14 +81,6 @@ const emptyGlobalShortcutRegistration: Record<
   showAllHiddenWindows: null,
   toggleVisibleWindows: null,
 };
-
-function guessInitialPlatform(): RuntimePlatform {
-  if (typeof navigator === "undefined") return "other";
-  const ua = navigator.userAgent;
-  if (/Macintosh|Mac OS X/i.test(ua)) return "macos";
-  if (/Windows/i.test(ua)) return "windows";
-  return "other";
-}
 
 function getErrorMessage(error: unknown, t: TFunction<"settings">) {
   void error;
@@ -232,8 +226,10 @@ export function SettingsApp() {
   const [historyOpeningPath, setHistoryOpeningPath] = useState<string | null>(
     null,
   );
-  const [runtimePlatform, setRuntimePlatform] = useState<RuntimePlatform>(() =>
-    guessInitialPlatform(),
+  const runtimePlatform = useResolvedRuntimePlatform();
+  const platformCapabilities = useMemo(
+    () => getPlatformCapabilities(runtimePlatform),
+    [runtimePlatform],
   );
   const [windowMaximized, setWindowMaximized] = useState(false);
   const [windowFullscreen, setWindowFullscreen] = useState(false);
@@ -606,7 +602,7 @@ export function SettingsApp() {
   }, [t]);
 
   useEffect(() => {
-    if (runtimePlatform !== "windows") return;
+    if (!platformCapabilities.hasWindowsShellIntegration) return;
     let active = true;
     getOpenWithPinoteEnabled()
       .then((enabled) => {
@@ -620,10 +616,10 @@ export function SettingsApp() {
     return () => {
       active = false;
     };
-  }, [runtimePlatform, t]);
+  }, [platformCapabilities.hasWindowsShellIntegration, t]);
 
   useEffect(() => {
-    if (runtimePlatform !== "windows") return;
+    if (!platformCapabilities.hasWindowsShellIntegration) return;
     let active = true;
     getDefaultMarkdownOpenEnabled()
       .then((enabled) => {
@@ -637,7 +633,7 @@ export function SettingsApp() {
     return () => {
       active = false;
     };
-  }, [runtimePlatform, t]);
+  }, [platformCapabilities.hasWindowsShellIntegration, t]);
 
   useEffect(() => {
     let active = true;
@@ -769,22 +765,6 @@ export function SettingsApp() {
       .catch(() => {
         if (!active) return;
         setAppVersion("");
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    getRuntimePlatform()
-      .then((platform) => {
-        if (!active) return;
-        setRuntimePlatform(platform);
-      })
-      .catch(() => {
-        if (!active) return;
-        setRuntimePlatform("other");
       });
     return () => {
       active = false;
@@ -987,7 +967,7 @@ export function SettingsApp() {
     <div
       className={cn(
         "pinote-settings relative flex h-screen flex-col bg-background text-foreground",
-        runtimePlatform === "other" &&
+        platformCapabilities.showsWindowBorderWhenUnmaximized &&
           !windowMaximized &&
           !windowFullscreen &&
           "border border-border",
@@ -999,13 +979,13 @@ export function SettingsApp() {
           activeSection={activeSection}
           appVersion={appVersion}
           macTrafficLightInset={
-            runtimePlatform === "macos" && !windowFullscreen
+            platformCapabilities.usesNativeOverlayTitleBar && !windowFullscreen
           }
           onSelect={setActiveSection}
         />
 
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {runtimePlatform === "macos" ? (
+          {platformCapabilities.usesNativeOverlayTitleBar ? (
             <div
               data-tauri-drag-region
               className="absolute inset-x-0 top-0 z-10 h-4"
@@ -1026,7 +1006,7 @@ export function SettingsApp() {
           <main
             className={cn(
               "pinote-scrollbar min-w-0 flex-1 overflow-y-auto px-5 pb-4",
-              runtimePlatform === "macos" ? "pt-4" : "pt-1",
+              platformCapabilities.usesNativeOverlayTitleBar ? "pt-4" : "pt-1",
             )}
           >
             {sectionContent}

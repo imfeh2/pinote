@@ -1,4 +1,4 @@
-import { Effect, getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Lock, Pin } from "lucide-react";
 import {
   type CSSProperties,
@@ -23,16 +23,10 @@ import { useWindowContentSize } from "@/hooks/useWindowContentSize";
 import { useWindowControl } from "@/hooks/useWindowControl";
 import { useWorkingCopy } from "@/hooks/useWorkingCopy";
 import { logError } from "@/lib/logger";
-import {
-  bringNoteWindowsBackOnScreen,
-  getRuntimePlatform,
-  type RuntimePlatform,
-} from "@/lib/windowApi";
+import { applyNoteWindowGlassEffect, useRuntimePlatform } from "@/lib/platform";
+import { bringNoteWindowsBackOnScreen } from "@/lib/windowApi";
 import { type EndResult, WorkingCopy } from "@/lib/workingCopy";
-import {
-  resolveEditorFontFamily,
-  type WindowsGlassEffect,
-} from "@/stores/settings";
+import { resolveEditorFontFamily } from "@/stores/settings";
 import { refreshSettingsStore } from "@/stores/settingsStore";
 import "@/styles/App.css";
 
@@ -45,19 +39,6 @@ const NOTE_WINDOW_RECOVERY_DELAY_MS = 120;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
-}
-
-function getWindowsPrimaryEffect(effect: WindowsGlassEffect) {
-  if (effect === "mica") return Effect.Mica;
-  if (effect === "acrylic") return Effect.Acrylic;
-  if (effect === "blur") return Effect.Blur;
-  return null;
-}
-
-function getWindowsFallbackEffects(effect: WindowsGlassEffect) {
-  if (effect === "mica") return [Effect.Acrylic, Effect.Blur];
-  if (effect === "acrylic") return [Effect.Blur];
-  return [];
 }
 
 function App({
@@ -101,8 +82,7 @@ function App({
   const noteOpacityRef = useRef(initialWindowOpacity);
   const noteReadOnlyRef = useRef(initialReadOnly);
   const noteScrollTopRef = useRef(initialScrollTop);
-  const [runtimePlatform, setRuntimePlatform] =
-    useState<RuntimePlatform | null>(null);
+  const runtimePlatform = useRuntimePlatform();
   const [noteReadOnly, setNoteReadOnly] = useState(initialReadOnly);
   const [broughtBackFeedback, setBroughtBackFeedback] = useState(false);
 
@@ -113,22 +93,6 @@ function App({
   useEffect(() => {
     noteReadOnlyRef.current = noteReadOnly;
   }, [noteReadOnly]);
-
-  useEffect(() => {
-    let disposed = false;
-    getRuntimePlatform()
-      .then((platform) => {
-        if (disposed) return;
-        setRuntimePlatform(platform);
-      })
-      .catch(() => {
-        if (disposed) return;
-        setRuntimePlatform("other");
-      });
-    return () => {
-      disposed = true;
-    };
-  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -351,69 +315,10 @@ function App({
 
   useEffect(() => {
     if (!runtimePlatform) return;
-    const applyEffects = async () => {
-      if (runtimePlatform === "windows") {
-        const selectedEffect = settings.noteGlassEffectWindows;
-        const primaryEffect = getWindowsPrimaryEffect(selectedEffect);
-        if (!primaryEffect) {
-          await appWindow.clearEffects().catch((error) => {
-            logError("note-window", "clear_effects_failed", error, {
-              platform: runtimePlatform,
-              reason: "windows_none",
-            });
-          });
-          return;
-        }
-        const effectsToTry = [
-          primaryEffect,
-          ...getWindowsFallbackEffects(selectedEffect),
-        ];
-        for (const effect of effectsToTry) {
-          const applied = await appWindow
-            .setEffects({
-              effects: [effect],
-            })
-            .then(() => true)
-            .catch(() => false);
-          if (applied) return;
-        }
-        await appWindow.clearEffects().catch((error) => {
-          logError("note-window", "clear_effects_failed", error, {
-            platform: runtimePlatform,
-            reason: "windows_fallback_failed",
-          });
-        });
-        return;
-      }
-      if (runtimePlatform === "macos") {
-        if (!settings.noteGlassEffectMacos) {
-          await appWindow.clearEffects().catch((error) => {
-            logError("note-window", "clear_effects_failed", error, {
-              platform: runtimePlatform,
-              reason: "macos_disabled",
-            });
-          });
-          return;
-        }
-        await appWindow
-          .setEffects({
-            effects: [Effect.HudWindow],
-          })
-          .catch((error) => {
-            logError("note-window", "apply_macos_glass_effect_failed", error, {
-              platform: runtimePlatform,
-            });
-          });
-        return;
-      }
-      await appWindow.clearEffects().catch((error) => {
-        logError("note-window", "clear_effects_failed", error, {
-          platform: runtimePlatform,
-          reason: "other_platform",
-        });
-      });
-    };
-    void applyEffects();
+    void applyNoteWindowGlassEffect(appWindow, runtimePlatform, {
+      noteGlassEffectMacos: settings.noteGlassEffectMacos,
+      noteGlassEffectWindows: settings.noteGlassEffectWindows,
+    });
   }, [
     appWindow,
     runtimePlatform,

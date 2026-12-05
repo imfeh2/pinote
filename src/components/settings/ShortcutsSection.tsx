@@ -13,6 +13,7 @@ import {
   wheelModifiers,
 } from "@/components/settings/shared";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ToggleGroup";
+import { formatModifierLabel, getPlatformCapabilities } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import type { RuntimePlatform } from "@/lib/windowApi";
 import {
@@ -41,22 +42,19 @@ export function ShortcutsSection({
   updateSettings,
 }: ShortcutsSectionProps) {
   const { t } = useTranslation("settings");
-  const isMacos = runtimePlatform === "macos";
+  const { usesMacosShortcutSymbols } = getPlatformCapabilities(runtimePlatform);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const resetButtonRef = useRef<HTMLButtonElement | null>(null);
   const customized = shortcutItems.some(
     (item) =>
       settings.shortcuts[item.key] !== DEFAULT_SETTINGS.shortcuts[item.key],
   );
-  const modifierLabel = (modifier: string) => {
-    if (isMacos) {
-      if (modifier === "alt") return "⌥";
-      if (modifier === "ctrl") return "⌃";
-      if (modifier === "shift") return "⇧";
-      if (modifier === "meta") return "⌘";
-    }
-    return t(`shortcuts.modifiers.${modifier}`);
-  };
+  const modifierLabel = (modifier: string) =>
+    formatModifierLabel(
+      modifier,
+      runtimePlatform,
+      t(`shortcuts.modifiers.${modifier}`),
+    );
   const wheelMethods = (modifier: WheelResizeModifier) =>
     modifier === "none"
       ? []
@@ -138,7 +136,7 @@ export function ShortcutsSection({
             key={item.key}
             label={t(item.labelKey)}
             value={settings.shortcuts[item.key]}
-            isMacos={isMacos}
+            isMacos={usesMacosShortcutSymbols}
             onChange={(value) => updateShortcut(item.key, value)}
             labelMeta={
               globalShortcutKeys.includes(item.key as GlobalShortcutKey) ? (

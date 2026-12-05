@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import { SettingsSwitch } from "@/components/settings/SettingsSwitch";
+import { getPlatformCapabilities } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import type { RuntimePlatform } from "@/lib/windowApi";
 import type { Settings } from "@/stores/settings";
@@ -60,6 +61,8 @@ export function PreferencesSection({
   onDefaultOpenIntegration,
 }: PreferencesSectionProps) {
   const { t } = useTranslation("settings");
+  const { hasWindowsShellIntegration } =
+    getPlatformCapabilities(runtimePlatform);
   const [directoryDraft, setDirectoryDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -159,7 +162,7 @@ export function PreferencesSection({
         </p>
       ) : null}
 
-      {runtimePlatform === "windows" ? (
+      {hasWindowsShellIntegration ? (
         <>
           <div className="flex items-center justify-between rounded-md border border-border bg-background/60 p-3">
             <div className="flex flex-col gap-1">

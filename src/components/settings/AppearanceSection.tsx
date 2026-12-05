@@ -8,6 +8,7 @@ import {
   windowsGlassEffectOptions,
 } from "@/components/settings/shared";
 import type { LanguagePreference } from "@/i18n/locale";
+import { getPlatformCapabilities } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import type { RuntimePlatform } from "@/lib/windowApi";
 import type { Settings } from "@/stores/settings";
@@ -32,6 +33,7 @@ export function AppearanceSection({
   updateSettings,
 }: AppearanceSectionProps) {
   const { t } = useTranslation("settings");
+  const { glassEffectMode } = getPlatformCapabilities(runtimePlatform);
 
   return (
     <div className="flex flex-col gap-4">
@@ -81,12 +83,12 @@ export function AppearanceSection({
         </div>
       </div>
 
-      {runtimePlatform !== "other" && (
+      {glassEffectMode !== "none" && (
         <div className="flex flex-col gap-3 rounded-md border border-border bg-background/60 p-3">
           <div className="text-xs font-medium text-muted-foreground">
             {t("appearance.glass.label")}
           </div>
-          {runtimePlatform === "windows" ? (
+          {glassEffectMode === "windows" ? (
             <div className="flex flex-col gap-2">
               <div className="grid grid-cols-2 gap-2">
                 {windowsGlassEffectOptions.map((option) => (
