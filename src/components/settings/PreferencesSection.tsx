@@ -4,11 +4,13 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import { SettingsSwitch } from "@/components/settings/SettingsSwitch";
 import { cn } from "@/lib/utils";
+import type { RuntimePlatform } from "@/lib/windowApi";
 import type { Settings } from "@/stores/settings";
 import type { SettingsPatch } from "@/stores/settingsStore";
 
 interface PreferencesSectionProps {
   settings: Settings;
+  runtimePlatform: RuntimePlatform;
   defaultNotesDirectory: string;
   effectiveNotesDirectory: string;
   notesDirectoryBusy: boolean;
@@ -34,6 +36,7 @@ interface PreferencesSectionProps {
 
 export function PreferencesSection({
   settings,
+  runtimePlatform,
   defaultNotesDirectory,
   effectiveNotesDirectory,
   notesDirectoryBusy,
@@ -156,45 +159,49 @@ export function PreferencesSection({
         </p>
       ) : null}
 
-      <div className="flex items-center justify-between rounded-md border border-border bg-background/60 p-3">
-        <div className="flex flex-col gap-1">
-          <div className="text-xs font-medium text-muted-foreground">
-            {t("window.explorerMenu.label")}
+      {runtimePlatform === "windows" ? (
+        <>
+          <div className="flex items-center justify-between rounded-md border border-border bg-background/60 p-3">
+            <div className="flex flex-col gap-1">
+              <div className="text-xs font-medium text-muted-foreground">
+                {t("window.explorerMenu.label")}
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                {t("window.explorerMenu.description")}
+              </div>
+            </div>
+            <SettingsSwitch
+              checked={contextMenuEnabled === true}
+              label={t("window.explorerMenu.label")}
+              disabled={contextMenuBusy || contextMenuEnabled === null}
+              onCheckedChange={() => void onContextMenuIntegration()}
+            />
           </div>
-          <div className="text-[11px] text-muted-foreground">
-            {t("window.explorerMenu.description")}
-          </div>
-        </div>
-        <SettingsSwitch
-          checked={contextMenuEnabled === true}
-          label={t("window.explorerMenu.label")}
-          disabled={contextMenuBusy || contextMenuEnabled === null}
-          onCheckedChange={() => void onContextMenuIntegration()}
-        />
-      </div>
-      {contextMenuError && (
-        <div className="text-xs text-destructive">{contextMenuError}</div>
-      )}
+          {contextMenuError && (
+            <div className="text-xs text-destructive">{contextMenuError}</div>
+          )}
 
-      <div className="flex items-center justify-between rounded-md border border-border bg-background/60 p-3">
-        <div className="flex flex-col gap-1">
-          <div className="text-xs font-medium text-muted-foreground">
-            {t("window.defaultOpener.label")}
+          <div className="flex items-center justify-between rounded-md border border-border bg-background/60 p-3">
+            <div className="flex flex-col gap-1">
+              <div className="text-xs font-medium text-muted-foreground">
+                {t("window.defaultOpener.label")}
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                {t("window.defaultOpener.description")}
+              </div>
+            </div>
+            <SettingsSwitch
+              checked={defaultOpenEnabled === true}
+              label={t("window.defaultOpener.label")}
+              disabled={defaultOpenBusy || defaultOpenEnabled === null}
+              onCheckedChange={() => void onDefaultOpenIntegration()}
+            />
           </div>
-          <div className="text-[11px] text-muted-foreground">
-            {t("window.defaultOpener.description")}
-          </div>
-        </div>
-        <SettingsSwitch
-          checked={defaultOpenEnabled === true}
-          label={t("window.defaultOpener.label")}
-          disabled={defaultOpenBusy || defaultOpenEnabled === null}
-          onCheckedChange={() => void onDefaultOpenIntegration()}
-        />
-      </div>
-      {defaultOpenError && (
-        <div className="text-xs text-destructive">{defaultOpenError}</div>
-      )}
+          {defaultOpenError && (
+            <div className="text-xs text-destructive">{defaultOpenError}</div>
+          )}
+        </>
+      ) : null}
     </div>
   );
 }

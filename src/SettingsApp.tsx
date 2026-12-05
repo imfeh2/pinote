@@ -606,6 +606,7 @@ export function SettingsApp() {
   }, [t]);
 
   useEffect(() => {
+    if (runtimePlatform !== "windows") return;
     let active = true;
     getOpenWithPinoteEnabled()
       .then((enabled) => {
@@ -619,9 +620,10 @@ export function SettingsApp() {
     return () => {
       active = false;
     };
-  }, [t]);
+  }, [runtimePlatform, t]);
 
   useEffect(() => {
+    if (runtimePlatform !== "windows") return;
     let active = true;
     getDefaultMarkdownOpenEnabled()
       .then((enabled) => {
@@ -635,7 +637,7 @@ export function SettingsApp() {
     return () => {
       active = false;
     };
-  }, [t]);
+  }, [runtimePlatform, t]);
 
   useEffect(() => {
     let active = true;
@@ -827,6 +829,7 @@ export function SettingsApp() {
     ) : activeSection === "preferences" ? (
       <PreferencesSection
         settings={settings}
+        runtimePlatform={runtimePlatform}
         defaultNotesDirectory={defaultNotesDirectory}
         effectiveNotesDirectory={effectiveNotesDirectory}
         notesDirectoryBusy={notesDirectoryBusy}

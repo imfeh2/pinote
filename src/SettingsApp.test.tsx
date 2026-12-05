@@ -13,9 +13,12 @@ import { DEFAULT_SETTINGS, type Settings } from "@/stores/settings";
 const mocks = vi.hoisted(() => ({
   settings: {} as Settings,
   updateState: {} as Record<string, unknown>,
+  runtimePlatform: "windows" as "windows" | "macos" | "other",
   update: vi.fn(),
   enable: vi.fn(),
   disable: vi.fn(),
+  getContextMenu: vi.fn(),
+  getDefaultOpen: vi.fn(),
   contextMenu: vi.fn(),
   defaultOpen: vi.fn(),
   taskbar: vi.fn(),
@@ -67,9 +70,9 @@ vi.mock("@/lib/notes", () => ({
   resolveDefaultNotesDirectory: async () => "/notes",
 }));
 vi.mock("@/lib/windowApi", () => ({
-  getDefaultMarkdownOpenEnabled: async () => false,
-  getOpenWithPinoteEnabled: async () => false,
-  getRuntimePlatform: async () => "other",
+  getDefaultMarkdownOpenEnabled: mocks.getDefaultOpen,
+  getOpenWithPinoteEnabled: mocks.getContextMenu,
+  getRuntimePlatform: async () => mocks.runtimePlatform,
   setOpenWithPinoteEnabled: mocks.contextMenu,
   setDefaultMarkdownOpenEnabled: mocks.defaultOpen,
   setNoteWindowsSkipTaskbar: mocks.taskbar,
@@ -101,9 +104,12 @@ beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   mocks.settings = { ...DEFAULT_SETTINGS };
   mocks.updateState = { state: "idle", available: false };
+  mocks.runtimePlatform = "windows";
   mocks.update.mockReset().mockResolvedValue(undefined);
   mocks.enable.mockReset().mockResolvedValue(undefined);
   mocks.disable.mockReset().mockResolvedValue(undefined);
+  mocks.getContextMenu.mockReset().mockResolvedValue(false);
+  mocks.getDefaultOpen.mockReset().mockResolvedValue(false);
   mocks.contextMenu.mockReset().mockImplementation(async (enabled) => enabled);
   mocks.defaultOpen.mockReset().mockImplementation(async (enabled) => enabled);
   mocks.taskbar.mockReset().mockResolvedValue(undefined);
@@ -238,6 +244,24 @@ test("system switches reflect native results without depending on settings file 
     "false",
   );
   expect(container.textContent).toContain(settingsZh.errors.unknown);
+});
+
+test("Windows-only integration switches are hidden and not queried on macOS", async () => {
+  await act(async () => root.unmount());
+  mocks.runtimePlatform = "macos";
+  mocks.getContextMenu.mockClear();
+  mocks.getDefaultOpen.mockClear();
+  root = createRoot(container);
+  await act(async () => render());
+  await selectPage("偏好");
+  expect(container.textContent).not.toContain(
+    settingsZh.window.explorerMenu.label,
+  );
+  expect(container.textContent).not.toContain(
+    settingsZh.window.defaultOpener.label,
+  );
+  expect(mocks.getContextMenu).not.toHaveBeenCalled();
+  expect(mocks.getDefaultOpen).not.toHaveBeenCalled();
 });
 
 test("navigation and settings follow the grouped order", async () => {
