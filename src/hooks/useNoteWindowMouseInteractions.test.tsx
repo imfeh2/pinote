@@ -40,7 +40,7 @@ function Harness({
   dragModifier: DragModifier;
   wheelResizeModifier: WheelResizeModifier;
 }) {
-  useNoteWindowMouseInteractions({
+  const { openContextMenu } = useNoteWindowMouseInteractions({
     appWindow,
     interactionBlocked: false,
     noteId: "note",
@@ -57,7 +57,13 @@ function Harness({
     setNoteOpacityState: () => {},
     toggleAlwaysOnTop: mocks.toggleAlwaysOnTop,
   });
-  return null;
+  return (
+    <button
+      type="button"
+      data-testid="note-surface"
+      onContextMenu={openContextMenu}
+    />
+  );
 }
 
 let cleanup = async () => {};
@@ -185,4 +191,55 @@ test("a wheel action set to no modifier leaves the wheel alone", async () => {
   await cleanup();
   await render(["middle"], "alt", "none");
   expect(wheel().defaultPrevented).toBe(false);
+});
+
+test("contextmenu fired on mousedown does not interrupt right-button drag or open menu before mouseup", async () => {
+  await render(["right"], "alt");
+  const surface = document.querySelector<HTMLElement>(
+    '[data-testid="note-surface"]',
+  );
+  if (!surface) throw new Error("Missing note surface");
+
+  await act(async () => {
+    mouse("mousedown", { button: 2, screenX: 10, screenY: 10 });
+    await Promise.resolve();
+  });
+  const contextMenu = new MouseEvent("contextmenu", {
+    bubbles: true,
+    cancelable: true,
+    button: 2,
+    screenX: 10,
+    screenY: 10,
+  });
+  await act(async () => {
+    surface.dispatchEvent(contextMenu);
+  });
+  expect(contextMenu.defaultPrevented).toBe(true);
+  expect(mocks.openNoteContextMenu).not.toHaveBeenCalled();
+
+  await act(async () => {
+    mouse("mousemove", { button: 2, screenX: 40, screenY: 30 });
+    await Promise.resolve();
+  });
+  await act(async () => {
+    mouse("mouseup", { button: 2, screenX: 40, screenY: 30 });
+  });
+  expect(mocks.setPosition).toHaveBeenCalled();
+  expect(mocks.openNoteContextMenu).not.toHaveBeenCalled();
+
+  await act(async () => {
+    mouse("mousedown", { button: 2, screenX: 20, screenY: 20 });
+    await Promise.resolve();
+    surface.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        screenX: 20,
+        screenY: 20,
+      }),
+    );
+    mouse("mouseup", { button: 2, screenX: 20, screenY: 20 });
+  });
+  expect(mocks.openNoteContextMenu).toHaveBeenCalledOnce();
 });

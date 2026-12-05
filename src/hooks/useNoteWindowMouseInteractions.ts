@@ -409,7 +409,7 @@ export function useNoteWindowMouseInteractions(
       }
     };
 
-    const finishMiddleInteraction = (shouldToggleAlwaysOnTop: boolean) => {
+    const finishMiddleInteraction = (fromMouseUp: boolean) => {
       const state = middleDragState.current;
       const pendingPosition = middleDragPendingPosition.current;
       const lastAppliedPosition = middleDragLastPosition.current;
@@ -459,8 +459,7 @@ export function useNoteWindowMouseInteractions(
       });
       if (state.allowMove && state.button === 2) {
         suppressContextMenuOnce();
-        if (!state.moved) {
-          closeContextMenu();
+        if (fromMouseUp && !state.moved) {
           openNoteContextMenu({
             targetWindowLabel: windowLabel,
             noteId,
@@ -481,7 +480,7 @@ export function useNoteWindowMouseInteractions(
           });
         }
       }
-      if (shouldToggleAlwaysOnTop && state.button === 1 && !state.moved) {
+      if (fromMouseUp && state.button === 1 && !state.moved) {
         toggleAlwaysOnTop();
       }
     };
@@ -507,7 +506,6 @@ export function useNoteWindowMouseInteractions(
       window.removeEventListener("blur", handleBlur);
     };
   }, [
-    closeContextMenu,
     interactionBlocked,
     noteId,
     notePath,
@@ -676,7 +674,10 @@ export function useNoteWindowMouseInteractions(
         event.preventDefault();
         return;
       }
-      if (suppressNextContextMenu.current) {
+      if (
+        middleDragState.current?.button === 2 ||
+        suppressNextContextMenu.current
+      ) {
         suppressNextContextMenu.current = false;
         event.preventDefault();
         return;
