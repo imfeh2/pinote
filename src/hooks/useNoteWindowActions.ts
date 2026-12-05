@@ -173,23 +173,32 @@ export function useNoteWindowActions(options: UseNoteWindowActionsOptions) {
   const localShortcutActions = useMemo(
     () => [
       {
+        id: "hide-window",
         shortcut: settings.shortcuts.hideWindow,
         action: hideWindow,
       },
       {
+        id: "close-window",
         shortcut: settings.shortcuts.closeWindow,
         action: closeWindow,
       },
-      { shortcut: settings.shortcuts.deleteNote, action: requestDelete },
       {
+        id: "delete-note",
+        shortcut: settings.shortcuts.deleteNote,
+        action: requestDelete,
+      },
+      {
+        id: "toggle-always-on-top",
         shortcut: settings.shortcuts.toggleAlwaysOnTop,
         action: toggleAlwaysOnTop,
       },
       {
+        id: "toggle-read-only",
         shortcut: settings.shortcuts.toggleReadOnly,
         action: toggleReadOnly,
       },
       {
+        id: "toggle-theme",
         shortcut: settings.shortcuts.toggleTheme,
         action: toggleTheme,
       },
@@ -222,8 +231,46 @@ export function useNoteWindowActions(options: UseNoteWindowActionsOptions) {
       }
     };
     window.addEventListener("keydown", handleKeyDown, true);
-    return () => window.removeEventListener("keydown", handleKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+    };
   }, [closeWindow, interactionBlocked, localShortcutActions]);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    appWindow
+      .listen<string>("note-local-shortcut", ({ payload }) => {
+        const matched = localShortcutActions.find(
+          (item) => item.id === payload,
+        );
+        if (!matched) return;
+        if (interactionBlocked && matched.action !== closeWindow) return;
+        matched.action();
+      })
+      .then((dispose) => {
+        if (disposed) {
+          dispose();
+          return;
+        }
+        unlisten = dispose;
+      })
+      .catch((error) => {
+        logError("note-window", "subscribe_local_shortcut_failed", error, {
+          windowId: windowLabel,
+        });
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [
+    appWindow,
+    closeWindow,
+    interactionBlocked,
+    localShortcutActions,
+    windowLabel,
+  ]);
 
   useEffect(() => {
     let disposed = false;

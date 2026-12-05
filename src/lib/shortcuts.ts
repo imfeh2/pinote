@@ -41,10 +41,18 @@ const modifierOrder: Array<"Ctrl" | "Alt" | "Shift" | "Meta"> = [
 
 export interface ShortcutLikeEvent {
   key: string;
+  code?: string;
   ctrlKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
   metaKey: boolean;
+}
+
+function keyFromCode(code: string | undefined): string | null {
+  if (!code) return null;
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  return null;
 }
 
 function normalizeToken(token: string): string | null {
@@ -99,7 +107,11 @@ export function normalizeShortcut(shortcut: string): string | null {
 }
 
 export function eventToShortcut(event: ShortcutLikeEvent): string | null {
-  const key = normalizeToken(event.key);
+  const usePhysicalCode =
+    event.altKey || event.ctrlKey || event.metaKey || event.key === "Dead";
+  const rawKey =
+    (usePhysicalCode ? keyFromCode(event.code) : null) ?? event.key;
+  const key = normalizeToken(rawKey);
   if (!key || isModifier(key)) return null;
   const modifiers: string[] = [];
   if (event.ctrlKey) modifiers.push("Ctrl");

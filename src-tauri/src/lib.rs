@@ -8,6 +8,8 @@ mod lifecycle;
 #[cfg(target_os = "linux")]
 mod linux_webview;
 mod locale;
+#[cfg(target_os = "macos")]
+mod macos_shortcuts;
 mod note_history;
 mod settings;
 mod shortcut;
@@ -1169,6 +1171,8 @@ pub fn run() {
                 error!("sync_windows_shell_locale_failed error={err}");
             }
             shortcut::setup_shortcuts(&handle)?;
+            #[cfg(target_os = "macos")]
+            macos_shortcuts::install_local_shortcut_monitor(&handle);
             window::open_startup_update_window(&handle);
             handle.manage(context_menu::ContextMenuTarget::default());
             if let Err(error) = context_menu::create_context_menu_window(&handle) {

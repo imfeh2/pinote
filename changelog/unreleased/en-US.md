@@ -3,3 +3,4 @@
 - Added a custom title bar for the settings window adapted to macOS, Windows, and Linux.
 - Fixed text selection not working in the note editor on macOS.
 - Improved text selection highlight contrast in both light and dark themes.
+- Fixed Option-based note shortcuts failing to match or inserting special characters on macOS.
