@@ -46,32 +46,32 @@ Pinote checks for updates when it starts.
 
 ## Keyboard Shortcuts
 
-| Default Shortcut | Action                |
-| ---------------- | --------------------- |
-| `Alt+S`          | Restore hidden notes  |
-| `Alt+Shift+H`    | Show all hidden notes |
-| `Alt+D`          | Show or hide notes    |
-| `Alt+C`          | New note              |
-| `Alt+A`          | Toggle always on top  |
-| `Alt+R`          | Toggle read-only mode |
-| `Ctrl+Shift+D`   | Toggle theme          |
-| `Esc`            | Hide note             |
-| `Ctrl+Shift+W`   | Close note            |
+| Default Shortcut             | Action                |
+| ---------------------------- | --------------------- |
+| `Alt / Option + S`           | Restore hidden notes  |
+| `Alt / Option + Shift + H`   | Show all hidden notes |
+| `Alt / Option + D`           | Show or hide notes    |
+| `Alt / Option + C`           | New note              |
+| `Alt / Option + A`           | Toggle always on top  |
+| `Alt / Option + R`           | Toggle read-only mode |
+| `Ctrl / Control + Shift + D` | Toggle theme          |
+| `Esc`                        | Hide note             |
+| `Ctrl / Control + Shift + W` | Close note            |
 
 Shortcuts can be changed in Settings. New note, restore hidden notes, show all hidden notes, and show or hide notes are global shortcuts that work from other apps.
 
 ## Mouse Interactions
 
-| Default Interaction | Action                               |
-| ------------------- | ------------------------------------ |
-| `Alt + Wheel`       | Resize the window around the pointer |
-| `Ctrl + Wheel`      | Adjust note opacity                  |
-| Middle click        | Toggle always on top                 |
-| Middle drag         | Move the note window                 |
-| `Alt` + Left drag   | Move the note window                 |
-| Right click         | Open the note menu                   |
+| Default Interaction        | Action                               |
+| -------------------------- | ------------------------------------ |
+| `Alt / Option + Wheel`     | Resize the window around the pointer |
+| `Ctrl / Control + Wheel`   | Adjust note opacity                  |
+| Middle click               | Toggle always on top                 |
+| Middle drag                | Move the note window                 |
+| `Alt / Option` + Left drag | Move the note window                 |
+| Right click                | Open the note menu                   |
 
-These interactions can be changed in Settings: each wheel action can use a different modifier or be turned off, middle drag and right drag can each be turned on or off, and left drag can use Alt, Ctrl, or Meta, or be turned off. When right drag is on, a right click still opens the note menu.
+These interactions can be changed in Settings: each wheel action can use a different modifier or be turned off, middle drag and right drag can each be turned on or off, and left drag can use Alt / Option, Ctrl / Control, or Meta / Command, or be turned off. When right drag is on, a right click still opens the note menu.
 
 ## CLI
 
