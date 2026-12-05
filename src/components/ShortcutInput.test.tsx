@@ -54,8 +54,8 @@ test("clicking starts recording and a key press saves the shortcut", async () =>
   });
   expect(change).toHaveBeenCalledWith("Alt+N");
   expect(button.textContent).toBe("Alt+E");
-  expect(resume).not.toHaveBeenCalled();
-  await act(async () => button.blur());
+  expect(document.activeElement).not.toBe(button);
+  await Promise.resolve();
   expect(resume).toHaveBeenCalledTimes(1);
   await act(async () => root.unmount());
   container.remove();

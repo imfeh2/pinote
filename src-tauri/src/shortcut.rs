@@ -1,6 +1,6 @@
 use log::warn;
 use serde::{Deserialize, Serialize};
-use std::str::FromStr;
+use std::{str::FromStr, sync::Mutex};
 use tauri::Manager;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -13,8 +13,8 @@ const DEFAULT_NEW_NOTE_SHORTCUT: &str = "Alt+C";
 const DEFAULT_RESTORE_WINDOW_SHORTCUT: &str = "Alt+S";
 const DEFAULT_SHOW_ALL_HIDDEN_WINDOWS_SHORTCUT: &str = "Alt+Shift+H";
 const DEFAULT_TOGGLE_VISIBLE_WINDOWS_SHORTCUT: &str = "Alt+D";
-const LEGACY_DEFAULT_RESTORE_WINDOW_SHORTCUT: &str = "Alt+N";
-const LEGACY_DEFAULT_TOGGLE_VISIBLE_WINDOWS_SHORTCUT: &str = "Alt+Shift+N";
+
+static PAUSE_COUNT: Mutex<usize> = Mutex::new(0);
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +77,16 @@ pub fn apply_global_shortcuts(
     app: &tauri::AppHandle,
     shortcuts: &GlobalShortcutConfig,
 ) -> GlobalShortcutRegistrationSnapshot {
+    let pause_count = PAUSE_COUNT.lock().expect("Shortcut pause lock poisoned");
+    if *pause_count > 0 {
+        return GlobalShortcutRegistrationSnapshot {
+            new_note: false,
+            restore_window: false,
+            show_all_hidden_windows: false,
+            toggle_visible_windows: false,
+            errors: Vec::new(),
+        };
+    }
     register_shortcuts(
         app,
         &shortcuts.new_note,
@@ -88,6 +98,12 @@ pub fn apply_global_shortcuts(
 
 #[tauri::command]
 pub fn pause_global_shortcuts(app: tauri::AppHandle) -> Result<(), String> {
+    let mut pause_count = PAUSE_COUNT.lock().expect("Shortcut pause lock poisoned");
+    let first_pause = *pause_count == 0;
+    *pause_count += 1;
+    if !first_pause {
+        return Ok(());
+    }
     app.global_shortcut()
         .unregister_all()
         .map_err(|error| format!("failed to clear global shortcuts: {error}"))
@@ -95,6 +111,17 @@ pub fn pause_global_shortcuts(app: tauri::AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn resume_global_shortcuts(app: tauri::AppHandle) -> GlobalShortcutRegistrationSnapshot {
+    let mut pause_count = PAUSE_COUNT.lock().expect("Shortcut pause lock poisoned");
+    *pause_count = pause_count.saturating_sub(1);
+    if *pause_count > 0 {
+        return GlobalShortcutRegistrationSnapshot {
+            new_note: false,
+            restore_window: false,
+            show_all_hidden_windows: false,
+            toggle_visible_windows: false,
+            errors: Vec::new(),
+        };
+    }
     let shortcuts = load_shortcuts(&app);
     register_shortcuts(
         &app,
@@ -230,7 +257,7 @@ fn load_shortcuts(app: &tauri::AppHandle) -> LoadedShortcuts {
         .as_ref()
         .and_then(|stored| stored.new_note.clone())
         .unwrap_or_else(|| DEFAULT_NEW_NOTE_SHORTCUT.to_string());
-    let mut restore_window = shortcuts
+    let restore_window = shortcuts
         .as_ref()
         .and_then(|stored| {
             stored
@@ -243,15 +270,9 @@ fn load_shortcuts(app: &tauri::AppHandle) -> LoadedShortcuts {
         .as_ref()
         .and_then(|stored| stored.show_all_hidden_windows.clone())
         .unwrap_or_else(|| DEFAULT_SHOW_ALL_HIDDEN_WINDOWS_SHORTCUT.to_string());
-    let mut toggle_visible_windows = shortcuts
+    let toggle_visible_windows = shortcuts
         .and_then(|stored| stored.toggle_visible_windows)
         .unwrap_or_else(|| DEFAULT_TOGGLE_VISIBLE_WINDOWS_SHORTCUT.to_string());
-    if restore_window == LEGACY_DEFAULT_RESTORE_WINDOW_SHORTCUT
-        && toggle_visible_windows == LEGACY_DEFAULT_TOGGLE_VISIBLE_WINDOWS_SHORTCUT
-    {
-        restore_window = DEFAULT_RESTORE_WINDOW_SHORTCUT.to_string();
-        toggle_visible_windows = DEFAULT_TOGGLE_VISIBLE_WINDOWS_SHORTCUT.to_string();
-    }
     LoadedShortcuts {
         new_note,
         restore_window,

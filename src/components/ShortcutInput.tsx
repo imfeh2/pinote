@@ -12,20 +12,30 @@ import { logError } from "@/lib/logger";
 import { eventToShortcut, formatShortcutForDisplay } from "@/lib/shortcuts";
 import { pauseGlobalShortcuts, resumeGlobalShortcuts } from "@/lib/windowApi";
 
+let shortcutTransitionQueue: Promise<void> = Promise.resolve();
+
+function enqueueShortcutTransition(task: () => Promise<void>) {
+  shortcutTransitionQueue = shortcutTransitionQueue.then(task, task);
+}
+
 function pauseShortcuts() {
-  pauseGlobalShortcuts().catch((error) =>
-    logError("shortcuts", "pause_global_shortcuts_failed", error),
+  enqueueShortcutTransition(() =>
+    pauseGlobalShortcuts().catch((error) =>
+      logError("shortcuts", "pause_global_shortcuts_failed", error),
+    ),
   );
 }
 
 function resumeShortcuts() {
-  resumeGlobalShortcuts().then(
-    (snapshot) => {
-      for (const message of snapshot.errors) {
-        logError("shortcuts", "resume_global_shortcuts_failed", message);
-      }
-    },
-    (error) => logError("shortcuts", "resume_global_shortcuts_failed", error),
+  enqueueShortcutTransition(() =>
+    resumeGlobalShortcuts().then(
+      (snapshot) => {
+        for (const message of snapshot.errors) {
+          logError("shortcuts", "resume_global_shortcuts_failed", message);
+        }
+      },
+      (error) => logError("shortcuts", "resume_global_shortcuts_failed", error),
+    ),
   );
 }
 
@@ -63,6 +73,7 @@ export function ShortcutInput({
       const next = eventToShortcut(event);
       if (!next) return;
       setIsRecording(false);
+      event.currentTarget.blur();
       void onChange(next);
     },
     [onChange],
