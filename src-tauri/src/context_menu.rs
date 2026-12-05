@@ -1,7 +1,11 @@
 use log::error;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-use tauri::{Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, window::Color};
+#[cfg(target_os = "macos")]
+use tauri::LogicalPosition;
+#[cfg(not(target_os = "macos"))]
+use tauri::PhysicalPosition;
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, window::Color};
 
 const CONTEXT_MENU_WINDOW_LABEL: &str = "context-menu";
 const CONTEXT_MENU_SYNC_EVENT: &str = "note-context-menu-sync";
@@ -136,44 +140,85 @@ pub fn open_context_menu(
     let maximized = target.is_maximized().map_err(fail)?;
     let always_on_top = target.is_always_on_top().map_err(fail)?;
     let note_scale = target.scale_factor().map_err(fail)?;
-    let pointer = (
-        (request.screen_x * note_scale).round() as i64,
-        (request.screen_y * note_scale).round() as i64,
-    );
-    let monitor = app
-        .monitor_from_point(pointer.0 as f64, pointer.1 as f64)
-        .map_err(fail)?;
     let menu_scale = menu
         .current_monitor()
-        .map_err(fail)?
-        .ok_or("context menu monitor not found")?
-        .scale_factor();
+        .ok()
+        .flatten()
+        .map(|monitor| monitor.scale_factor())
+        .or_else(|| menu.scale_factor().ok())
+        .unwrap_or(note_scale);
     let menu_size = menu
         .outer_size()
         .map_err(fail)?
         .to_logical::<f64>(menu_scale);
-    let monitor_scale = monitor
-        .as_ref()
-        .map_or(note_scale, |monitor| monitor.scale_factor());
-    let size = (
-        (menu_size.width * monitor_scale).round() as i64,
-        (menu_size.height * monitor_scale).round() as i64,
-    );
-    let area = monitor.as_ref().map(|monitor| {
-        let work_area = monitor.work_area();
-        Area {
-            x: i64::from(work_area.position.x),
-            y: i64::from(work_area.position.y),
-            width: i64::from(work_area.size.width),
-            height: i64::from(work_area.size.height),
-        }
-    });
-    let (x, y) = menu_position(pointer, size, area);
+
+    #[cfg(target_os = "macos")]
+    let (x, y) = {
+        let pointer = (
+            request.screen_x.round() as i64,
+            request.screen_y.round() as i64,
+        );
+        let monitor = match app
+            .monitor_from_point(request.screen_x, request.screen_y)
+            .map_err(fail)?
+        {
+            Some(monitor) => Some(monitor),
+            None => target.current_monitor().map_err(fail)?,
+        };
+        let size = (
+            menu_size.width.round() as i64,
+            menu_size.height.round() as i64,
+        );
+        let area = monitor.as_ref().map(|monitor| {
+            let scale = monitor.scale_factor().max(1.0);
+            let work_area = monitor.work_area();
+            Area {
+                x: (f64::from(work_area.position.x) / scale).round() as i64,
+                y: (f64::from(work_area.position.y) / scale).round() as i64,
+                width: (f64::from(work_area.size.width) / scale).round() as i64,
+                height: (f64::from(work_area.size.height) / scale).round() as i64,
+            }
+        });
+        menu_position(pointer, size, area)
+    };
+
+    #[cfg(not(target_os = "macos"))]
+    let (x, y) = {
+        let pointer = (
+            (request.screen_x * note_scale).round() as i64,
+            (request.screen_y * note_scale).round() as i64,
+        );
+        let monitor = app
+            .monitor_from_point(pointer.0 as f64, pointer.1 as f64)
+            .map_err(fail)?;
+        let monitor_scale = monitor
+            .as_ref()
+            .map_or(note_scale, |monitor| monitor.scale_factor());
+        let size = (
+            (menu_size.width * monitor_scale).round() as i64,
+            (menu_size.height * monitor_scale).round() as i64,
+        );
+        let area = monitor.as_ref().map(|monitor| {
+            let work_area = monitor.work_area();
+            Area {
+                x: i64::from(work_area.position.x),
+                y: i64::from(work_area.position.y),
+                width: i64::from(work_area.size.width),
+                height: i64::from(work_area.size.height),
+            }
+        });
+        menu_position(pointer, size, area)
+    };
+
     *app.state::<ContextMenuTarget>()
         .0
         .lock()
         .map_err(|error| format!("context menu target is unavailable: {error}"))? =
         Some(request.target_window_label.clone());
+    #[cfg(target_os = "macos")]
+    menu.set_position(LogicalPosition::new(x as f64, y as f64))
+        .map_err(fail)?;
+    #[cfg(not(target_os = "macos"))]
     menu.set_position(PhysicalPosition::new(x as i32, y as i32))
         .map_err(fail)?;
     menu.emit_to(
