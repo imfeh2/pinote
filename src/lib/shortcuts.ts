@@ -137,9 +137,23 @@ export function eventToShortcut(event: ShortcutLikeEvent): string | null {
 }
 
 const macosModifierDisplayMap: Record<string, string> = {
-  Ctrl: "Control",
-  Alt: "Option",
-  Meta: "Command",
+  Ctrl: "⌃",
+  Alt: "⌥",
+  Shift: "⇧",
+  Meta: "⌘",
+};
+
+const macosKeyDisplayMap: Record<string, string> = {
+  Escape: "⎋",
+  Enter: "↩",
+  Tab: "⇥",
+  Space: "␣",
+  Backspace: "⌫",
+  Delete: "⌦",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
 };
 
 export function formatShortcutForDisplay(
@@ -149,8 +163,11 @@ export function formatShortcutForDisplay(
   if (!isMacos) return shortcut;
   return shortcut
     .split("+")
-    .map((part) => macosModifierDisplayMap[part] ?? part)
-    .join("+");
+    .map(
+      (part) =>
+        macosModifierDisplayMap[part] ?? macosKeyDisplayMap[part] ?? part,
+    )
+    .join("");
 }
 
 export function shortcutMatchesEvent(

@@ -86,9 +86,8 @@ test("maps punctuation codes, ignores unresolved Dead keys, and formats macOS mo
     }),
   ).toBeNull();
 
-  expect(formatShortcutForDisplay("Meta+Alt+Ctrl+K", true)).toBe(
-    "Command+Option+Control+K",
-  );
+  expect(formatShortcutForDisplay("Ctrl+Alt+Shift+Meta+K", true)).toBe("⌃⌥⇧⌘K");
+  expect(formatShortcutForDisplay("Escape", true)).toBe("⎋");
   expect(formatShortcutForDisplay("Meta+Alt+Ctrl+K", false)).toBe(
     "Meta+Alt+Ctrl+K",
   );

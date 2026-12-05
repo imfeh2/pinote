@@ -50,9 +50,10 @@ export function ShortcutsSection({
   );
   const modifierLabel = (modifier: string) => {
     if (isMacos) {
-      if (modifier === "alt") return "Option";
-      if (modifier === "ctrl") return "Control";
-      if (modifier === "meta") return "Command";
+      if (modifier === "alt") return "⌥";
+      if (modifier === "ctrl") return "⌃";
+      if (modifier === "shift") return "⇧";
+      if (modifier === "meta") return "⌘";
     }
     return t(`shortcuts.modifiers.${modifier}`);
   };
