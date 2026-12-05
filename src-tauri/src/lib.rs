@@ -25,10 +25,11 @@ use std::{
     fs::File,
     io::Write,
     path::{Path, PathBuf},
-    thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tauri::{Manager, PhysicalPosition, WebviewWindow};
+#[cfg(not(target_os = "macos"))]
+use tauri::PhysicalPosition;
+use tauri::{Manager, WebviewWindow};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 use uuid::Uuid;
 #[cfg(target_os = "windows")]
@@ -557,12 +558,33 @@ fn shake_existing_window(window: &WebviewWindow) {
     let Ok(position) = window.outer_position() else {
         return;
     };
-    let base_x = position.x;
-    let base_y = position.y;
-    for offset in EXISTING_WINDOW_SHAKE_OFFSETS {
-        let _ = window.set_position(PhysicalPosition::new(base_x + offset, base_y));
-        thread::sleep(Duration::from_millis(EXISTING_WINDOW_SHAKE_DELAY_MS));
-    }
+    let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+    #[cfg(target_os = "macos")]
+    let (base_x, base_y) = {
+        let logical = position.to_logical::<f64>(scale);
+        (logical.x.round() as i32, logical.y.round() as i32)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let (base_x, base_y) = (position.x, position.y);
+    let window = window.clone();
+    tauri::async_runtime::spawn(async move {
+        for offset in EXISTING_WINDOW_SHAKE_OFFSETS {
+            #[cfg(target_os = "macos")]
+            let _ = {
+                let _ = scale;
+                window.set_position(tauri::LogicalPosition::new(
+                    f64::from(base_x + offset),
+                    f64::from(base_y),
+                ))
+            };
+            #[cfg(not(target_os = "macos"))]
+            let _ = window.set_position(PhysicalPosition::new(
+                base_x + (f64::from(offset) * scale).round() as i32,
+                base_y,
+            ));
+            tokio::time::sleep(Duration::from_millis(EXISTING_WINDOW_SHAKE_DELAY_MS)).await;
+        }
+    });
 }
 
 fn open_cli_note_windows(app: &tauri::AppHandle, requests: Vec<CliOpenNoteRequest>) {

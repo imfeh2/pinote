@@ -1,8 +1,8 @@
 use log::{error, info};
-use std::{thread, time::Duration};
+use std::time::Duration;
 use tauri::{
-    Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder,
 };
 
 use crate::window_state::{
@@ -47,23 +47,51 @@ fn is_note_window_label(label: &str) -> bool {
 
 fn monitor_work_area(monitor: &tauri::Monitor) -> ScreenRect {
     let area = monitor.work_area();
-    ScreenRect {
-        x: i64::from(area.position.x),
-        y: i64::from(area.position.y),
-        width: i64::from(area.size.width),
-        height: i64::from(area.size.height),
+    #[cfg(target_os = "macos")]
+    {
+        let scale = monitor.scale_factor().max(1.0);
+        ScreenRect {
+            x: (f64::from(area.position.x) / scale).round() as i64,
+            y: (f64::from(area.position.y) / scale).round() as i64,
+            width: (f64::from(area.size.width) / scale).round() as i64,
+            height: (f64::from(area.size.height) / scale).round() as i64,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        ScreenRect {
+            x: i64::from(area.position.x),
+            y: i64::from(area.position.y),
+            width: i64::from(area.size.width),
+            height: i64::from(area.size.height),
+        }
     }
 }
 
 fn monitor_area(monitor: &tauri::Monitor) -> MonitorArea {
     let area = monitor.work_area();
-    MonitorArea {
-        name: monitor.name().cloned().unwrap_or_default(),
-        x: area.position.x,
-        y: area.position.y,
-        width: area.size.width,
-        height: area.size.height,
-        scale_factor: monitor.scale_factor(),
+    #[cfg(target_os = "macos")]
+    {
+        let scale = monitor.scale_factor().max(1.0);
+        MonitorArea {
+            name: monitor.name().cloned().unwrap_or_default(),
+            x: (f64::from(area.position.x) / scale).round() as i32,
+            y: (f64::from(area.position.y) / scale).round() as i32,
+            width: (f64::from(area.size.width) / scale).round().max(0.0) as u32,
+            height: (f64::from(area.size.height) / scale).round().max(0.0) as u32,
+            scale_factor: 1.0,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        MonitorArea {
+            name: monitor.name().cloned().unwrap_or_default(),
+            x: area.position.x,
+            y: area.position.y,
+            width: area.size.width,
+            height: area.size.height,
+            scale_factor: monitor.scale_factor(),
+        }
     }
 }
 
@@ -100,25 +128,32 @@ pub fn capture_window_bounds(window: &WebviewWindow) -> Result<WindowBounds, Str
         .map_err(|error| format!("Failed to read window monitor: {error}"))?
         .as_ref()
         .map(monitor_area);
+    #[cfg(target_os = "macos")]
+    let (x, y) = {
+        let logical = position.to_logical::<f64>(scale_factor.max(1.0));
+        (logical.x.round() as i32, logical.y.round() as i32)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let (x, y) = (position.x, position.y);
     Ok(WindowBounds {
-        x: position.x,
-        y: position.y,
+        x,
+        y,
         width: size.width,
         height: size.height,
         monitor,
     })
 }
 
-fn apply_window_bounds(
-    app: &tauri::AppHandle,
-    window: &WebviewWindow,
-    bounds: &WindowBounds,
-) -> Result<(), String> {
-    let (monitors, primary) = monitor_areas(app)?;
-    let restored = window_state::restore_bounds(bounds, &monitors, primary.as_ref());
-    window
-        .set_position(PhysicalPosition::new(restored.x, restored.y))
-        .map_err(|error| format!("Failed to set window position: {error}"))?;
+fn set_window_coordinate_position(window: &WebviewWindow, x: i32, y: i32) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let result = window.set_position(LogicalPosition::new(f64::from(x), f64::from(y)));
+    #[cfg(not(target_os = "macos"))]
+    let result = window.set_position(PhysicalPosition::new(x, y));
+    result.map_err(|error| format!("Failed to set window position: {error}"))
+}
+
+fn apply_window_bounds(window: &WebviewWindow, restored: &WindowBounds) -> Result<(), String> {
+    set_window_coordinate_position(window, restored.x, restored.y)?;
     window
         .set_size(LogicalSize::new(restored.width, restored.height))
         .map_err(|error| format!("Failed to set window size: {error}"))
@@ -220,28 +255,46 @@ pub fn bring_note_windows_back_on_screen(app: &tauri::AppHandle) -> usize {
     windows.sort_by(|left, right| left.0.cmp(&right.0));
     let mut moved = 0usize;
     for (label, window) in windows {
-        let Ok(position) = window.outer_position() else {
+        let Ok(raw_position) = window.outer_position() else {
             continue;
         };
-        let Ok(size) = window.outer_size() else {
+        let Ok(raw_size) = window.outer_size() else {
             continue;
         };
+        #[cfg(target_os = "macos")]
+        let (position, size) = {
+            let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+            let logical_pos = raw_position.to_logical::<f64>(scale);
+            let logical_size = raw_size.to_logical::<f64>(scale);
+            (
+                PhysicalPosition::new(logical_pos.x.round() as i32, logical_pos.y.round() as i32),
+                tauri::PhysicalSize::new(
+                    logical_size.width.round().max(1.0) as u32,
+                    logical_size.height.round().max(1.0) as u32,
+                ),
+            )
+        };
+        #[cfg(not(target_os = "macos"))]
+        let (position, size) = (raw_position, raw_size);
         let rect = window_rect(position, size);
         if areas.iter().any(|area| rects_intersect(rect, *area)) {
             continue;
         }
         let target_area = nearest_work_area(position, size, &areas);
         let next_position = recovery_position(target_area, size, moved);
-        if let Err(err) = window.set_position(next_position) {
+        if let Err(err) = set_window_coordinate_position(&window, next_position.x, next_position.y)
+        {
             error!("bring_note_window_back_move_failed window_id={label:?} error={err}");
             continue;
         }
-        if let Err(err) = capture_window_bounds(&window)
-            .and_then(|bounds| window_state::set_window_bounds(app, &label, bounds))
-        {
+        if let Err(err) = capture_window_bounds(&window).and_then(|mut bounds| {
+            bounds.x = next_position.x;
+            bounds.y = next_position.y;
+            window_state::set_window_bounds(app, &label, bounds)
+        }) {
             error!("bring_note_window_back_state_failed window_id={label:?} error={err}");
         }
-        let _ = window.emit(NOTE_WINDOW_BROUGHT_BACK_EVENT, ());
+        let _ = window.emit_to(&label, NOTE_WINDOW_BROUGHT_BACK_EVENT, ());
         moved += 1;
     }
     if moved > 0 {
@@ -274,17 +327,39 @@ fn shake_visible_note_windows_simultaneously(app: &tauri::AppHandle) {
         let Ok(position) = window.outer_position() else {
             continue;
         };
-        windows.push((window, position.x, position.y));
+        let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+        #[cfg(target_os = "macos")]
+        let (base_x, base_y) = {
+            let logical = position.to_logical::<f64>(scale);
+            (logical.x.round() as i32, logical.y.round() as i32)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let (base_x, base_y) = (position.x, position.y);
+        windows.push((window, base_x, base_y, scale));
     }
     if windows.is_empty() {
         return;
     }
-    for offset in EXISTING_WINDOW_SHAKE_OFFSETS {
-        for (window, base_x, base_y) in &windows {
-            let _ = window.set_position(PhysicalPosition::new(*base_x + offset, *base_y));
+    tauri::async_runtime::spawn(async move {
+        for offset in EXISTING_WINDOW_SHAKE_OFFSETS {
+            for (window, base_x, base_y, scale) in &windows {
+                #[cfg(target_os = "macos")]
+                let _ = {
+                    let _ = scale;
+                    window.set_position(LogicalPosition::new(
+                        f64::from(*base_x + offset),
+                        f64::from(*base_y),
+                    ))
+                };
+                #[cfg(not(target_os = "macos"))]
+                let _ = window.set_position(PhysicalPosition::new(
+                    *base_x + (f64::from(offset) * *scale).round() as i32,
+                    *base_y,
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(EXISTING_WINDOW_SHAKE_DELAY_MS)).await;
         }
-        thread::sleep(Duration::from_millis(EXISTING_WINDOW_SHAKE_DELAY_MS));
-    }
+    });
 }
 
 fn bring_visible_note_windows_to_front(app: &tauri::AppHandle) {
@@ -644,7 +719,9 @@ pub fn build_note_window(
         if let Some(existing) = app.get_webview_window(&window_id) {
             info!("open_note_window_reuse_existing window_id={window_id:?}");
             if let Some(bounds) = options.bounds.as_ref() {
-                apply_window_bounds(&app, &existing, bounds)?;
+                let (monitors, primary) = monitor_areas(&app)?;
+                let restored = window_state::restore_bounds(bounds, &monitors, primary.as_ref());
+                apply_window_bounds(&existing, &restored)?;
             }
             if let Some(always_on_top) = options.always_on_top {
                 existing
@@ -690,7 +767,19 @@ pub fn build_note_window(
             read_only,
             scroll_top,
         );
-        let (initial_width, initial_height) = if center_on_create {
+        let restored_bounds = if let Some(bounds) = options.bounds.as_ref() {
+            let (monitors, primary) = monitor_areas(&app)?;
+            Some(window_state::restore_bounds(
+                bounds,
+                &monitors,
+                primary.as_ref(),
+            ))
+        } else {
+            None
+        };
+        let (initial_width, initial_height) = if let Some(restored) = restored_bounds.as_ref() {
+            (restored.width, restored.height)
+        } else if center_on_create {
             (NEW_NOTE_WINDOW_WIDTH, NEW_NOTE_WINDOW_HEIGHT)
         } else {
             (NOTE_WINDOW_WIDTH, NOTE_WINDOW_HEIGHT)
@@ -708,15 +797,19 @@ pub fn build_note_window(
             .always_on_top(options.always_on_top.unwrap_or(false))
             .skip_taskbar(skip_taskbar)
             .visible(false);
-        if center_on_create && options.bounds.is_none() {
+        #[cfg(target_os = "macos")]
+        if let Some(restored) = restored_bounds.as_ref() {
+            builder = builder.position(f64::from(restored.x), f64::from(restored.y));
+        }
+        if center_on_create && restored_bounds.is_none() {
             builder = builder.center();
         }
         let window = builder
             .build()
             .map_err(|error| format!("Failed to create note window: {error}"))?;
         info!("open_note_window_create_built window_id={window_id:?}");
-        if let Some(bounds) = options.bounds.as_ref() {
-            apply_window_bounds(&app, &window, bounds)?;
+        if let Some(restored) = restored_bounds.as_ref() {
+            apply_window_bounds(&window, restored)?;
         }
         let mut state = capture_note_window_state(
             &window,
@@ -726,6 +819,12 @@ pub fn build_note_window(
             opacity,
             scroll_top,
         )?;
+        if let Some(restored) = restored_bounds {
+            state.bounds.x = restored.x;
+            state.bounds.y = restored.y;
+            state.bounds.width = restored.width;
+            state.bounds.height = restored.height;
+        }
         state.visibility = visibility;
         Ok(state)
     })();
