@@ -441,21 +441,11 @@ pub fn show_settings_window(
         if let Some(window) = app.get_webview_window("settings") {
             info!("show_settings_window_reuse_existing");
             platform::on_settings_window_shown(app);
-            let was_always_on_top = window.is_always_on_top().unwrap_or(false);
-            if window.is_minimized().unwrap_or(false) {
-                let _ = window.unminimize();
-            }
-            let _ = window.show();
-            let _ = window.set_focus();
-            if !was_always_on_top {
-                let _ = window.set_always_on_top(true);
-                let _ = window.set_always_on_top(false);
-            }
+            platform::focus_existing_settings_window(&window);
             return Ok(());
         }
 
         info!("show_settings_window_create_begin");
-        platform::on_settings_window_shown(app);
         let builder = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(url.into()))
             .title("Pinote")
             .inner_size(920.0, 620.0)
@@ -465,6 +455,7 @@ pub fn show_settings_window(
         let builder = platform::configure_settings_window_builder(builder);
         let window = builder.build()?;
         info!("show_settings_window_create_built");
+        platform::on_settings_window_shown(app);
         let _ = window.show();
         let _ = window.set_focus();
 

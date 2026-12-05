@@ -62,6 +62,19 @@ pub fn on_settings_window_shown(_app: &tauri::AppHandle) {}
 
 pub fn on_settings_window_hidden(_app: &tauri::AppHandle) {}
 
+pub fn focus_existing_settings_window(window: &WebviewWindow) {
+    let was_always_on_top = window.is_always_on_top().unwrap_or(false);
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+    if !was_always_on_top {
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_always_on_top(false);
+    }
+}
+
 pub fn attach_parent_console() {
     unsafe {
         let handle = GetStdHandle(STD_OUTPUT_HANDLE);

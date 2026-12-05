@@ -33,6 +33,14 @@ pub fn on_settings_window_shown(_app: &tauri::AppHandle) {}
 
 pub fn on_settings_window_hidden(_app: &tauri::AppHandle) {}
 
+pub fn focus_existing_settings_window(window: &WebviewWindow) {
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
 pub fn attach_parent_console() {}
 
 pub fn normalize_cli_note_path(path: PathBuf) -> PathBuf {

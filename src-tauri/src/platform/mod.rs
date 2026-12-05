@@ -187,6 +187,10 @@ pub fn on_settings_window_hidden(app: &tauri::AppHandle) {
     imp::on_settings_window_hidden(app);
 }
 
+pub fn focus_existing_settings_window(window: &WebviewWindow) {
+    imp::focus_existing_settings_window(window);
+}
+
 pub fn attach_parent_console() {
     imp::attach_parent_console();
 }

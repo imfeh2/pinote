@@ -109,7 +109,9 @@ export async function applyNoteWindowGlassEffect(
   appWindow: ReturnType<typeof getCurrentWindow>,
   platform: RuntimePlatform,
   settings: Pick<Settings, "noteGlassEffectWindows" | "noteGlassEffectMacos">,
+  isCancelled: () => boolean = () => false,
 ) {
+  if (isCancelled()) return;
   const { glassEffectMode } = getPlatformCapabilities(platform);
   if (glassEffectMode === "windows") {
     const selectedEffect = settings.noteGlassEffectWindows;
@@ -128,12 +130,14 @@ export async function applyNoteWindowGlassEffect(
       ...getWindowsFallbackEffects(selectedEffect),
     ];
     for (const effect of effectsToTry) {
+      if (isCancelled()) return;
       const applied = await appWindow
         .setEffects({ effects: [effect] })
         .then(() => true)
         .catch(() => false);
-      if (applied) return;
+      if (applied || isCancelled()) return;
     }
+    if (isCancelled()) return;
     await appWindow.clearEffects().catch((error) => {
       logError("note-window", "clear_effects_failed", error, {
         platform,

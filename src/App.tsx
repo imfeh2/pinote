@@ -23,7 +23,10 @@ import { useWindowContentSize } from "@/hooks/useWindowContentSize";
 import { useWindowControl } from "@/hooks/useWindowControl";
 import { useWorkingCopy } from "@/hooks/useWorkingCopy";
 import { logError } from "@/lib/logger";
-import { applyNoteWindowGlassEffect, useRuntimePlatform } from "@/lib/platform";
+import {
+  applyNoteWindowGlassEffect,
+  useResolvedRuntimePlatform,
+} from "@/lib/platform";
 import { bringNoteWindowsBackOnScreen } from "@/lib/windowApi";
 import { type EndResult, WorkingCopy } from "@/lib/workingCopy";
 import { resolveEditorFontFamily } from "@/stores/settings";
@@ -82,7 +85,7 @@ function App({
   const noteOpacityRef = useRef(initialWindowOpacity);
   const noteReadOnlyRef = useRef(initialReadOnly);
   const noteScrollTopRef = useRef(initialScrollTop);
-  const runtimePlatform = useRuntimePlatform();
+  const runtimePlatform = useResolvedRuntimePlatform();
   const [noteReadOnly, setNoteReadOnly] = useState(initialReadOnly);
   const [broughtBackFeedback, setBroughtBackFeedback] = useState(false);
 
@@ -314,11 +317,19 @@ function App({
   );
 
   useEffect(() => {
-    if (!runtimePlatform) return;
-    void applyNoteWindowGlassEffect(appWindow, runtimePlatform, {
-      noteGlassEffectMacos: settings.noteGlassEffectMacos,
-      noteGlassEffectWindows: settings.noteGlassEffectWindows,
-    });
+    let cancelled = false;
+    void applyNoteWindowGlassEffect(
+      appWindow,
+      runtimePlatform,
+      {
+        noteGlassEffectMacos: settings.noteGlassEffectMacos,
+        noteGlassEffectWindows: settings.noteGlassEffectWindows,
+      },
+      () => cancelled,
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [
     appWindow,
     runtimePlatform,
