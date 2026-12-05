@@ -4,6 +4,7 @@ import { SettingsFieldRow } from "@/components/settings/SettingsFieldRow";
 import { SettingsNumberInput } from "@/components/settings/SettingsNumberInput";
 import { SettingsSwitch } from "@/components/settings/SettingsSwitch";
 import {
+  macosGlassEffectOptions,
   themeOptions,
   windowsGlassEffectOptions,
 } from "@/components/settings/shared";
@@ -121,17 +122,34 @@ export function AppearanceSection({
               </div>
             </div>
           ) : (
-            <div className="flex items-center justify-between">
-              <div className="text-xs text-muted-foreground">
-                {t("appearance.glass.enable")}
-              </div>
-              <SettingsSwitch
-                checked={settings.noteGlassEffectMacos}
-                label={t("appearance.glass.enable")}
-                onCheckedChange={(checked) =>
-                  updateSettings({ noteGlassEffectMacos: checked })
-                }
-              />
+            <div className="grid grid-cols-2 gap-2">
+              {macosGlassEffectOptions.map((option) => (
+                <button
+                  key={option.value ? "blur" : "none"}
+                  type="button"
+                  onClick={() =>
+                    updateSettings({ noteGlassEffectMacos: option.value })
+                  }
+                  className={cn(
+                    "rounded-md border px-2 py-1.5 text-left text-xs font-medium transition-colors",
+                    settings.noteGlassEffectMacos === option.value
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-background text-muted-foreground hover:bg-accent",
+                  )}
+                >
+                  <span className="block">{t(option.labelKey)}</span>
+                  <span
+                    className={cn(
+                      "block text-[10px] font-normal leading-tight",
+                      settings.noteGlassEffectMacos === option.value
+                        ? "text-primary-foreground/70"
+                        : "text-muted-foreground/80",
+                    )}
+                  >
+                    {t(option.descriptionKey)}
+                  </span>
+                </button>
+              ))}
             </div>
           )}
         </div>

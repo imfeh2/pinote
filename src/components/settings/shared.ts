@@ -75,6 +75,23 @@ export const windowsGlassEffectOptions: Array<{
   },
 ];
 
+export const macosGlassEffectOptions: Array<{
+  value: boolean;
+  labelKey: string;
+  descriptionKey: string;
+}> = [
+  {
+    value: false,
+    labelKey: "appearance.glass.options.none",
+    descriptionKey: "appearance.glass.options.noneDescription",
+  },
+  {
+    value: true,
+    labelKey: "appearance.glass.options.blur",
+    descriptionKey: "appearance.glass.options.acrylicDescription",
+  },
+];
+
 export const sections = [
   {
     id: "appearance",
