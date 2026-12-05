@@ -6,7 +6,7 @@ use tauri::{
 
 use super::{ContextMenuPlacement, CoordinateRect, macos_shortcuts};
 use crate::{
-    open_cli_note_windows, open_new_note_window, parse_cli_open_note_requests, window,
+    locale, open_cli_note_windows, open_new_note_window, parse_cli_open_note_requests, window,
     window_state::{MonitorArea, WindowBounds},
 };
 
@@ -20,60 +20,86 @@ pub fn configure_builder(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<
     builder
 }
 
-fn setup_macos_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+fn build_and_set_macos_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 
+    let text = locale::current_text(app);
     let quit_item = MenuItem::with_id(
         app,
         MACOS_QUIT_MENU_ID,
-        "Quit Pinote",
+        text.macos_quit_pinote,
         true,
         Some("CmdOrCtrl+Q"),
     )?;
     let app_submenu = SubmenuBuilder::new(app, "Pinote")
-        .about(None)
+        .item(&PredefinedMenuItem::about(
+            app,
+            Some(text.macos_about_pinote),
+            None,
+        )?)
         .separator()
-        .services()
+        .item(&PredefinedMenuItem::services(
+            app,
+            Some(text.macos_services),
+        )?)
         .separator()
-        .hide()
-        .hide_others()
-        .show_all()
+        .item(&PredefinedMenuItem::hide(
+            app,
+            Some(text.macos_hide_pinote),
+        )?)
+        .item(&PredefinedMenuItem::hide_others(
+            app,
+            Some(text.macos_hide_others),
+        )?)
+        .item(&PredefinedMenuItem::show_all(
+            app,
+            Some(text.macos_show_all),
+        )?)
         .separator()
         .item(&quit_item)
         .build()?;
-    let edit_submenu = SubmenuBuilder::new(app, "Edit")
-        .undo()
-        .redo()
+    let edit_submenu = SubmenuBuilder::new(app, text.macos_edit_menu)
+        .item(&PredefinedMenuItem::undo(app, Some(text.macos_undo))?)
+        .item(&PredefinedMenuItem::redo(app, Some(text.macos_redo))?)
         .separator()
-        .cut()
-        .copy()
-        .paste()
-        .item(&PredefinedMenuItem::select_all(app, None)?)
+        .item(&PredefinedMenuItem::cut(app, Some(text.macos_cut))?)
+        .item(&PredefinedMenuItem::copy(app, Some(text.macos_copy))?)
+        .item(&PredefinedMenuItem::paste(app, Some(text.macos_paste))?)
+        .item(&PredefinedMenuItem::select_all(
+            app,
+            Some(text.macos_select_all),
+        )?)
         .build()?;
-    let window_submenu = SubmenuBuilder::new(app, "Window")
-        .minimize()
-        .close_window()
+    let window_submenu = SubmenuBuilder::new(app, text.macos_window_menu)
+        .item(&PredefinedMenuItem::minimize(
+            app,
+            Some(text.macos_minimize),
+        )?)
+        .item(&PredefinedMenuItem::close_window(
+            app,
+            Some(text.macos_close_window),
+        )?)
         .build()?;
     let menu = MenuBuilder::new(app)
         .items(&[&app_submenu, &edit_submenu, &window_submenu])
         .build()?;
     app.set_menu(menu)?;
+    Ok(())
+}
+
+pub fn setup_app(app: &tauri::AppHandle) -> tauri::Result<()> {
+    build_and_set_macos_menu(app)?;
     app.on_menu_event(|app, event| {
         if event.id() == MACOS_QUIT_MENU_ID {
             app.exit(0);
         }
     });
-    Ok(())
-}
-
-pub fn setup_app(app: &tauri::AppHandle) -> tauri::Result<()> {
-    setup_macos_menu(app)?;
     macos_shortcuts::install_local_shortcut_monitor(app);
     Ok(())
 }
 
-pub fn sync_locale(_app: &tauri::AppHandle) -> Result<(), String> {
-    Ok(())
+pub fn sync_locale(app: &tauri::AppHandle) -> Result<(), String> {
+    build_and_set_macos_menu(app).map_err(|error| error.to_string())
 }
 
 pub fn handle_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {

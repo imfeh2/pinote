@@ -1,4 +1,8 @@
-import { Effect, type getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  Effect,
+  EffectState,
+  type getCurrentWindow,
+} from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
 import { logError } from "@/lib/logger";
 import { getRuntimePlatform, type RuntimePlatform } from "@/lib/windowApi";
@@ -150,7 +154,11 @@ export async function applyNoteWindowGlassEffect(
       return;
     }
     await appWindow
-      .setEffects({ effects: [Effect.HudWindow] })
+      .setEffects({
+        effects: [Effect.HudWindow],
+        state: EffectState.Active,
+        radius: 8,
+      })
       .catch((error) => {
         logError("note-window", "apply_macos_glass_effect_failed", error, {
           platform,
