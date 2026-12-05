@@ -16,6 +16,7 @@ use tauri::{
     Emitter, Manager,
     async_runtime::{Mutex as AsyncMutex, spawn_blocking},
 };
+use tauri_plugin_fs::FsExt;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -462,6 +463,11 @@ impl DocumentService {
                 document.read()?;
                 document.attach(label.clone())?;
                 service.bind(label.clone(), binding);
+            }
+            if let Some(parent) = document.path().parent()
+                && let Some(scope) = app.try_fs_scope()
+            {
+                let _ = scope.allow_directory(parent, false);
             }
             options.window_id = Some(label.clone());
             options.note_path = Some(path.clone());
