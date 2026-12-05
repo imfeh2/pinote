@@ -278,3 +278,19 @@ test("menu without items shows only the note title", async () => {
   expect(panel.querySelectorAll("button")).toHaveLength(1);
   expect(panel.querySelector(".bg-border")).toBeNull();
 });
+
+test("menu items are excluded from Tab focus navigation", async () => {
+  const panel = await renderMenu();
+  const buttons = Array.from(panel.querySelectorAll("button"));
+  expect(buttons.length).toBeGreaterThan(1);
+  for (const button of buttons) {
+    expect(button.tabIndex).toBe(-1);
+  }
+  const tabEvent = new KeyboardEvent("keydown", {
+    key: "Tab",
+    bubbles: true,
+    cancelable: true,
+  });
+  window.dispatchEvent(tabEvent);
+  expect(tabEvent.defaultPrevented).toBe(true);
+});

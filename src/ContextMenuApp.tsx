@@ -114,7 +114,11 @@ function ContextMenuApp() {
         });
       });
 
-    const handleEscape = (event: KeyboardEvent) => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab") {
+        event.preventDefault();
+        return;
+      }
       if (event.key !== "Escape") return;
       event.preventDefault();
       closeMenu();
@@ -124,10 +128,10 @@ function ContextMenuApp() {
       event.preventDefault();
     };
 
-    window.addEventListener("keydown", handleEscape, true);
+    window.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("contextmenu", suppressNativeMenu, true);
     return () => {
-      window.removeEventListener("keydown", handleEscape, true);
+      window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("contextmenu", suppressNativeMenu, true);
       void focusSubscription.then((unlisten) => unlisten?.());
     };
@@ -351,10 +355,11 @@ function ContextMenuApp() {
         <div ref={contentRef} className="relative">
           <button
             type="button"
+            tabIndex={-1}
             onClick={revealNoteFile}
             aria-label={t("showInFolder", { note: title })}
             title={t("showInFolder", { note: title })}
-            className="block w-full rounded text-left transition-colors hover:bg-accent"
+            className="block w-full rounded text-left outline-none transition-colors hover:bg-accent"
           >
             <div ref={titleViewportRef} className="pinote-menu-title-viewport">
               <div
@@ -379,6 +384,7 @@ function ContextMenuApp() {
                 <Button
                   key={action}
                   variant="ghost"
+                  tabIndex={-1}
                   onClick={() => dispatchAction(action)}
                   className={cn(
                     MENU_ACTION_CLASS_NAME,
