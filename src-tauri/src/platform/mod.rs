@@ -179,6 +179,14 @@ pub fn handle_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
     imp::handle_run_event(app, event);
 }
 
+pub fn on_settings_window_shown(app: &tauri::AppHandle) {
+    imp::on_settings_window_shown(app);
+}
+
+pub fn on_settings_window_hidden(app: &tauri::AppHandle) {
+    imp::on_settings_window_hidden(app);
+}
+
 pub fn attach_parent_console() {
     imp::attach_parent_console();
 }

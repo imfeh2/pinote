@@ -6,7 +6,7 @@ use tauri::{
 
 use super::{ContextMenuPlacement, CoordinateRect, macos_shortcuts};
 use crate::{
-    locale, open_cli_note_windows, open_new_note_window, parse_cli_open_note_requests, window,
+    locale, open_cli_note_windows, parse_cli_open_note_requests, window,
     window_state::{MonitorArea, WindowBounds},
 };
 
@@ -88,6 +88,8 @@ fn build_and_set_macos_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 
 pub fn setup_app(app: &tauri::AppHandle) -> tauri::Result<()> {
+    // 默认以 Accessory 模式常驻菜单栏，避免无设置窗口时占用 Dock；打开设置窗口时切为 Regular
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
     build_and_set_macos_menu(app)?;
     app.on_menu_event(|app, event| {
         if event.id() == MACOS_QUIT_MENU_ID {
@@ -102,15 +104,18 @@ pub fn sync_locale(app: &tauri::AppHandle) -> Result<(), String> {
     build_and_set_macos_menu(app).map_err(|error| error.to_string())
 }
 
+pub fn on_settings_window_shown(app: &tauri::AppHandle) {
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+}
+
+pub fn on_settings_window_hidden(app: &tauri::AppHandle) {
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
 pub fn handle_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
     match event {
-        tauri::RunEvent::Reopen {
-            has_visible_windows,
-            ..
-        } => {
-            if !has_visible_windows && !window::restore_latest_hidden_window(app) {
-                open_new_note_window(app);
-            }
+        tauri::RunEvent::Reopen { .. } => {
+            let _ = window::show_settings_window(app, None);
         }
         tauri::RunEvent::Opened { urls } => {
             let files: Vec<String> = urls

@@ -29,6 +29,10 @@ pub fn sync_locale(_app: &tauri::AppHandle) -> Result<(), String> {
 
 pub fn handle_run_event(_app: &tauri::AppHandle, _event: &tauri::RunEvent) {}
 
+pub fn on_settings_window_shown(_app: &tauri::AppHandle) {}
+
+pub fn on_settings_window_hidden(_app: &tauri::AppHandle) {}
+
 pub fn attach_parent_console() {}
 
 pub fn normalize_cli_note_path(path: PathBuf) -> PathBuf {

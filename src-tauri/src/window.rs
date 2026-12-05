@@ -440,6 +440,7 @@ pub fn show_settings_window(
     let result = (|| -> Result<(), tauri::Error> {
         if let Some(window) = app.get_webview_window("settings") {
             info!("show_settings_window_reuse_existing");
+            platform::on_settings_window_shown(app);
             let was_always_on_top = window.is_always_on_top().unwrap_or(false);
             if window.is_minimized().unwrap_or(false) {
                 let _ = window.unminimize();
@@ -454,6 +455,7 @@ pub fn show_settings_window(
         }
 
         info!("show_settings_window_create_begin");
+        platform::on_settings_window_shown(app);
         let builder = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(url.into()))
             .title("Pinote")
             .inner_size(920.0, 620.0)
@@ -467,11 +469,13 @@ pub fn show_settings_window(
         let _ = window.set_focus();
 
         let window_clone = window.clone();
+        let app_clone = app.clone();
         window.on_window_event(move |event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 info!("settings_window_hide");
                 let _ = window_clone.hide();
+                platform::on_settings_window_hidden(&app_clone);
             }
         });
 

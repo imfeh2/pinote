@@ -58,6 +58,10 @@ pub fn sync_locale(app: &tauri::AppHandle) -> Result<(), String> {
 
 pub fn handle_run_event(_app: &tauri::AppHandle, _event: &tauri::RunEvent) {}
 
+pub fn on_settings_window_shown(_app: &tauri::AppHandle) {}
+
+pub fn on_settings_window_hidden(_app: &tauri::AppHandle) {}
+
 pub fn attach_parent_console() {
     unsafe {
         let handle = GetStdHandle(STD_OUTPUT_HANDLE);
