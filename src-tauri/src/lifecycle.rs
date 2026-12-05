@@ -144,6 +144,53 @@ pub fn show_error(app: &tauri::AppHandle, message: impl Into<String>) {
         .show(|_| {});
 }
 
+pub fn cancel_exit(app: &tauri::AppHandle) {
+    let service = app.state::<DocumentService>();
+    if let Some(attempt) = service.lifecycle.cancel() {
+        for window in app.webview_windows().values() {
+            if let Err(error) = window.emit_to(window.label(), "note-cancel-exit", &attempt) {
+                log::error!("exit_cancel_notification_failed error={error}");
+            }
+        }
+    }
+}
+
+pub async fn prepare_update_exit(app: &tauri::AppHandle) -> Result<(), String> {
+    let service = app.state::<DocumentService>();
+    if !service.lifecycle.begin() {
+        return Err(String::from("Application is already preparing to exit."));
+    }
+    let _exclusive = service.lifecycle.operations.write().await;
+    let attempt = Uuid::new_v4().to_string();
+    let preparation = async {
+        let labels = service
+            .ready_sessions()
+            .await
+            .map_err(|error| error.to_string())?;
+        service.lifecycle.saving(attempt.clone(), labels.clone());
+        for label in labels {
+            if let Some(window) = app.get_webview_window(&label) {
+                window
+                    .emit_to(window.label(), "note-prepare-exit", &attempt)
+                    .map_err(|error| error.to_string())?;
+            } else {
+                service.lifecycle.acknowledge(&label, Some(&attempt), true);
+            }
+        }
+        service.lifecycle.wait_ready(&attempt).await
+    }
+    .await;
+    match preparation {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            cancel_exit(app);
+            log::error!("update_exit_cancelled error={error}");
+            show_error(app, locale::current_text(app).exit_failed);
+            Err(error)
+        }
+    }
+}
+
 pub fn request_exit(app: &tauri::AppHandle, code: i32) {
     if !app.state::<DocumentService>().lifecycle.begin() {
         return;

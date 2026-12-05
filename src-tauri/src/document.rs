@@ -8,7 +8,6 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
-    io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
 };
@@ -230,11 +229,7 @@ impl Document {
         if snapshot.version != expected {
             return Err(DocumentError::Conflict { snapshot });
         }
-        fs::OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(&self.path)?
-            .write_all(content.as_bytes())?;
+        crate::storage::replace_user_file(&self.path, content.as_bytes())?;
         Ok(version(content))
     }
 

@@ -1,4 +1,5 @@
 import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import {
   error as logError,
   info as logInfo,
@@ -336,9 +337,11 @@ export async function downloadUpdate(): Promise<void> {
 export async function installUpdate(): Promise<void> {
   if (pendingRestartOnly) {
     try {
+      await invoke("prepare_update_exit");
       await relaunch();
       return;
     } catch (value) {
+      await invoke("cancel_update_exit").catch(() => {});
       const errorMessage = mapUpdaterError(value);
       setSnapshot({
         state: "readyToRestart",
@@ -354,16 +357,22 @@ export async function installUpdate(): Promise<void> {
     throw new Error("No downloaded update is ready to install.");
   }
 
+  let exitPrepared = false;
   try {
     void logInfo(
       `update_install_started latest=${snapshot.latestVersion ?? "unknown"}`,
     );
+    await invoke("prepare_update_exit");
+    exitPrepared = true;
     await activeUpdate.install();
     pendingRestartOnly = true;
     activeUpdate = null;
     void logInfo("update_install_triggered");
     await relaunch();
   } catch (value) {
+    if (exitPrepared) {
+      await invoke("cancel_update_exit").catch(() => {});
+    }
     const errorMessage = mapUpdaterError(value);
     setSnapshot({
       state: "readyToRestart",

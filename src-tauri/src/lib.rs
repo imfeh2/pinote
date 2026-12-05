@@ -667,6 +667,16 @@ async fn complete_note_exit(
 }
 
 #[tauri::command]
+async fn prepare_update_exit(app: tauri::AppHandle) -> Result<(), String> {
+    lifecycle::prepare_update_exit(&app).await
+}
+
+#[tauri::command]
+async fn cancel_update_exit(app: tauri::AppHandle) {
+    lifecycle::cancel_exit(&app);
+}
+
+#[tauri::command]
 async fn read_note_file(
     app: tauri::AppHandle,
     note_path: String,
@@ -823,6 +833,8 @@ pub fn run() {
             save_note,
             end_note,
             complete_note_exit,
+            prepare_update_exit,
+            cancel_update_exit,
             bring_note_windows_back_on_screen,
             get_runtime_platform,
             export_diagnostic_report,
