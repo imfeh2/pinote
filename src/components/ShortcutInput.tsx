@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { logError } from "@/lib/logger";
-import { eventToShortcut } from "@/lib/shortcuts";
+import { eventToShortcut, formatShortcutForDisplay } from "@/lib/shortcuts";
 import { pauseGlobalShortcuts, resumeGlobalShortcuts } from "@/lib/windowApi";
 
 function pauseShortcuts() {
@@ -32,6 +32,7 @@ function resumeShortcuts() {
 interface ShortcutInputProps {
   label: string;
   value: string;
+  isMacos?: boolean;
   onChange: (next: string) => void | Promise<void>;
   labelMeta?: ReactNode;
 }
@@ -39,6 +40,7 @@ interface ShortcutInputProps {
 export function ShortcutInput({
   label,
   value,
+  isMacos = false,
   onChange,
   labelMeta,
 }: ShortcutInputProps) {
@@ -90,7 +92,9 @@ export function ShortcutInput({
         onKeyDown={handleKeyDown}
         className="shrink-0 cursor-pointer rounded-md border border-border bg-background px-2 py-1 text-xs whitespace-nowrap text-foreground outline-none transition-colors focus:border-primary"
       >
-        {isRecording ? t("shortcuts.pressKeys") : value}
+        {isRecording
+          ? t("shortcuts.pressKeys")
+          : formatShortcutForDisplay(value, isMacos)}
       </button>
     </div>
   );

@@ -101,6 +101,9 @@ export function SettingsNumberInput({
             onChange={(event) => updateDraft(event.target.value)}
             onBlur={commitDraft}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                return;
+              }
               if (event.key === "Enter") {
                 commitDraft();
                 event.currentTarget.blur();

@@ -48,11 +48,25 @@ export interface ShortcutLikeEvent {
   metaKey: boolean;
 }
 
+const codePunctuationMap: Record<string, string> = {
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Semicolon: ";",
+  Quote: "'",
+  Backquote: "`",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+};
+
 function keyFromCode(code: string | undefined): string | null {
   if (!code) return null;
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit[0-9]$/.test(code)) return code.slice(5);
-  return null;
+  return codePunctuationMap[code] ?? null;
 }
 
 function normalizeToken(token: string): string | null {
@@ -111,6 +125,7 @@ export function eventToShortcut(event: ShortcutLikeEvent): string | null {
     event.altKey || event.ctrlKey || event.metaKey || event.key === "Dead";
   const rawKey =
     (usePhysicalCode ? keyFromCode(event.code) : null) ?? event.key;
+  if (rawKey === "Dead") return null;
   const key = normalizeToken(rawKey);
   if (!key || isModifier(key)) return null;
   const modifiers: string[] = [];
@@ -119,6 +134,23 @@ export function eventToShortcut(event: ShortcutLikeEvent): string | null {
   if (event.shiftKey) modifiers.push("Shift");
   if (event.metaKey) modifiers.push("Meta");
   return normalizeShortcut([...modifiers, key].join("+"));
+}
+
+const macosModifierDisplayMap: Record<string, string> = {
+  Ctrl: "Control",
+  Alt: "Option",
+  Meta: "Command",
+};
+
+export function formatShortcutForDisplay(
+  shortcut: string,
+  isMacos: boolean,
+): string {
+  if (!isMacos) return shortcut;
+  return shortcut
+    .split("+")
+    .map((part) => macosModifierDisplayMap[part] ?? part)
+    .join("+");
 }
 
 export function shortcutMatchesEvent(

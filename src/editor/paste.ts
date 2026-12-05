@@ -44,18 +44,26 @@ export function htmlPaste(): Extension {
   return Prec.high(
     EditorView.domEventHandlers({
       keydown(event) {
-        plain =
-          (event.ctrlKey || event.metaKey) &&
-          event.shiftKey &&
-          event.key.toLowerCase() === "v";
+        const isV =
+          event.code === "KeyV" ||
+          (!event.code && event.key.toLowerCase() === "v");
+        plain = (event.ctrlKey || event.metaKey) && event.shiftKey && isV;
         return false;
       },
       keyup() {
         plain = false;
         return false;
       },
+      blur() {
+        plain = false;
+        return false;
+      },
       paste(event, view) {
-        if (plain || view.state.readOnly || !event.clipboardData) return false;
+        const pastePlain = plain;
+        plain = false;
+        if (pastePlain || view.state.readOnly || !event.clipboardData) {
+          return false;
+        }
         const markdown = clipboardToMarkdown(event.clipboardData);
         if (markdown === null) return false;
         event.preventDefault();

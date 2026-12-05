@@ -880,6 +880,7 @@ export function SettingsApp() {
     ) : activeSection === "shortcuts" ? (
       <ShortcutsSection
         settings={settings}
+        runtimePlatform={runtimePlatform}
         shortcutError={shortcutInvalid ? t("errors.invalidShortcut") : null}
         globalShortcutRegistration={displayedGlobalShortcutRegistration}
         updateShortcut={updateShortcut}

@@ -217,6 +217,7 @@ export function HistorySection({
   };
 
   const handlePreviewKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key !== "Escape") return;
     cancelPreview();
     setPreview(null);

@@ -14,6 +14,7 @@ import {
 } from "@/components/settings/shared";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ToggleGroup";
 import { cn } from "@/lib/utils";
+import type { RuntimePlatform } from "@/lib/windowApi";
 import {
   DEFAULT_SETTINGS,
   type DragModifier,
@@ -24,6 +25,7 @@ import type { SettingsPatch } from "@/stores/settingsStore";
 
 interface ShortcutsSectionProps {
   settings: Settings;
+  runtimePlatform?: RuntimePlatform;
   shortcutError: string | null;
   globalShortcutRegistration: Record<GlobalShortcutKey, boolean | null>;
   updateShortcut: (key: ShortcutKey, value: string) => void;
@@ -32,20 +34,28 @@ interface ShortcutsSectionProps {
 
 export function ShortcutsSection({
   settings,
+  runtimePlatform = "other",
   shortcutError,
   globalShortcutRegistration,
   updateShortcut,
   updateSettings,
 }: ShortcutsSectionProps) {
   const { t } = useTranslation("settings");
+  const isMacos = runtimePlatform === "macos";
   const [confirmingReset, setConfirmingReset] = useState(false);
   const resetButtonRef = useRef<HTMLButtonElement | null>(null);
   const customized = shortcutItems.some(
     (item) =>
       settings.shortcuts[item.key] !== DEFAULT_SETTINGS.shortcuts[item.key],
   );
-  const modifierLabel = (modifier: string) =>
-    t(`shortcuts.modifiers.${modifier}`);
+  const modifierLabel = (modifier: string) => {
+    if (isMacos) {
+      if (modifier === "alt") return "Option";
+      if (modifier === "ctrl") return "Control";
+      if (modifier === "meta") return "Command";
+    }
+    return t(`shortcuts.modifiers.${modifier}`);
+  };
   const wheelMethods = (modifier: WheelResizeModifier) =>
     modifier === "none"
       ? []
@@ -127,6 +137,7 @@ export function ShortcutsSection({
             key={item.key}
             label={t(item.labelKey)}
             value={settings.shortcuts[item.key]}
+            isMacos={isMacos}
             onChange={(value) => updateShortcut(item.key, value)}
             labelMeta={
               globalShortcutKeys.includes(item.key as GlobalShortcutKey) ? (

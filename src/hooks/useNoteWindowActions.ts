@@ -221,7 +221,7 @@ export function useNoteWindowActions(options: UseNoteWindowActionsOptions) {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      if (event.isComposing || event.keyCode === 229) return;
       for (const item of localShortcutActions) {
         if (!shortcutMatchesEvent(item.shortcut, event)) continue;
         if (interactionBlocked && item.action !== closeWindow) return;

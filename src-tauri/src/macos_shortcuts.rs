@@ -168,6 +168,17 @@ fn macos_keycode_to_key(key_code: u16) -> Option<&'static str> {
         0x6D => Some("F10"),
         0x67 => Some("F11"),
         0x6F => Some("F12"),
+        0x1B => Some("-"),
+        0x18 => Some("="),
+        0x21 => Some("["),
+        0x1E => Some("]"),
+        0x2A => Some("\\"),
+        0x29 => Some(";"),
+        0x27 => Some("'"),
+        0x2B => Some(","),
+        0x2F => Some("."),
+        0x2C => Some("/"),
+        0x32 => Some("`"),
         _ => None,
     }
 }
@@ -258,6 +269,9 @@ pub fn install_local_shortcut_monitor(app: &tauri::AppHandle) {
         let Some(action) = match_local_shortcut_action(&snapshot.settings, &incoming) else {
             return event.as_ptr();
         };
+        if event_ref.isARepeat() {
+            return std::ptr::null_mut();
+        }
 
         if let Err(err) = target_window.emit_to(target_window.label(), LOCAL_SHORTCUT_EVENT, action)
         {
@@ -302,6 +316,8 @@ mod tests {
         let opt_r = format_event_shortcut(false, true, false, false, 0x0F).unwrap();
         let opt_y = format_event_shortcut(false, true, false, false, 0x10).unwrap();
         let opt_x = format_event_shortcut(false, true, false, false, 0x07).unwrap();
+        let opt_bracket = format_event_shortcut(false, true, false, false, 0x21).unwrap();
+        let opt_slash = format_event_shortcut(false, true, false, false, 0x2C).unwrap();
 
         assert_eq!(
             match_local_shortcut_action(&settings, &opt_a),
@@ -316,5 +332,7 @@ mod tests {
             Some("delete-note")
         );
         assert_eq!(match_local_shortcut_action(&settings, &opt_x), None);
+        assert_eq!(opt_bracket, "Alt+[");
+        assert_eq!(opt_slash, "Alt+/");
     }
 }

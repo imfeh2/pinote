@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
-import { eventToShortcut, shortcutMatchesEvent } from "@/lib/shortcuts";
+import {
+  eventToShortcut,
+  formatShortcutForDisplay,
+  shortcutMatchesEvent,
+} from "@/lib/shortcuts";
 
 test("uses physical key code when macOS Option transforms letter or digit keys", () => {
   expect(
@@ -57,4 +61,35 @@ test("keeps matching events without a physical code", () => {
       metaKey: false,
     }),
   ).toBe(true);
+});
+
+test("maps punctuation codes, ignores unresolved Dead keys, and formats macOS modifiers", () => {
+  expect(
+    eventToShortcut({
+      key: "–",
+      code: "Minus",
+      ctrlKey: false,
+      altKey: true,
+      shiftKey: false,
+      metaKey: false,
+    }),
+  ).toBe("Alt+-");
+
+  expect(
+    eventToShortcut({
+      key: "Dead",
+      code: "Unidentified",
+      ctrlKey: false,
+      altKey: true,
+      shiftKey: false,
+      metaKey: false,
+    }),
+  ).toBeNull();
+
+  expect(formatShortcutForDisplay("Meta+Alt+Ctrl+K", true)).toBe(
+    "Command+Option+Control+K",
+  );
+  expect(formatShortcutForDisplay("Meta+Alt+Ctrl+K", false)).toBe(
+    "Meta+Alt+Ctrl+K",
+  );
 });
