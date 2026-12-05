@@ -19,7 +19,7 @@ pub fn configure_builder(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<
     builder
 }
 
-pub fn setup_app(_app: &tauri::AppHandle) -> tauri::Result<()> {
+pub fn setup_app(_app: &mut tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 

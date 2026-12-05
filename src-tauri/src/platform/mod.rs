@@ -167,7 +167,7 @@ pub fn configure_builder(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<
     imp::configure_builder(builder)
 }
 
-pub fn setup_app(app: &tauri::AppHandle) -> tauri::Result<()> {
+pub fn setup_app(app: &mut tauri::App) -> tauri::Result<()> {
     imp::setup_app(app)
 }
 

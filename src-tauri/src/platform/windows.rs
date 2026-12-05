@@ -39,8 +39,8 @@ pub fn configure_builder(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<
     builder
 }
 
-pub fn setup_app(app: &tauri::AppHandle) -> tauri::Result<()> {
-    if let Err(err) = sync_locale(app) {
+pub fn setup_app(app: &mut tauri::App) -> tauri::Result<()> {
+    if let Err(err) = sync_locale(app.handle()) {
         error!("sync_windows_shell_locale_failed error={err}");
     }
     Ok(())

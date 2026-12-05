@@ -87,16 +87,17 @@ fn build_and_set_macos_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn setup_app(app: &tauri::AppHandle) -> tauri::Result<()> {
-    // 默认以 Accessory 模式常驻菜单栏，避免无设置窗口时占用 Dock；打开设置窗口时切为 Regular
-    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-    build_and_set_macos_menu(app)?;
-    app.on_menu_event(|app, event| {
+pub fn setup_app(app: &mut tauri::App) -> tauri::Result<()> {
+    // 必须在 tauri::App 上设置，确保 tao 启动后不会在 applicationDidFinishLaunching 中覆盖回 Regular
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    let handle = app.handle();
+    build_and_set_macos_menu(handle)?;
+    handle.on_menu_event(|app, event| {
         if event.id() == MACOS_QUIT_MENU_ID {
             app.exit(0);
         }
     });
-    macos_shortcuts::install_local_shortcut_monitor(app);
+    macos_shortcuts::install_local_shortcut_monitor(handle);
     Ok(())
 }
 

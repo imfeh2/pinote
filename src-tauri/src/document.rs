@@ -85,7 +85,7 @@ pub(crate) fn path_key(path: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         PathBuf::from(
-            crate::normalize_windows_cli_note_path(path.to_path_buf())
+            crate::platform::normalize_cli_note_path(path.to_path_buf())
                 .to_string_lossy()
                 .to_lowercase()
                 .replace('/', "\\"),

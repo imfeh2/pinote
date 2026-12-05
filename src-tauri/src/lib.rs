@@ -885,7 +885,7 @@ pub fn run() {
             let native_locale = locale::resolve_preference(language);
             handle.manage(locale::NativeLocaleState::new(native_locale));
             tray::setup_tray(&handle)?;
-            platform::setup_app(&handle)?;
+            platform::setup_app(app)?;
             shortcut::setup_shortcuts(&handle)?;
             window::open_startup_update_window(&handle);
             handle.manage(context_menu::ContextMenuTarget::default());
