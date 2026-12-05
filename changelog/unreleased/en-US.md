@@ -1,3 +1,4 @@
 - Removed upper bounds on font size, line height, and padding, and allowed smaller font sizes and line heights.
 - Fixed right-click dragging and opening the context menu on macOS when right-button drag is enabled.
 - Added a custom title bar for the settings window adapted to macOS, Windows, and Linux.
+- Fixed text selection not working in the note editor on macOS.

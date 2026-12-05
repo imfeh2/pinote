@@ -91,7 +91,6 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    user-select: none;
     height: 100%;
   }
 
@@ -101,6 +100,23 @@
 }
 
 @layer components {
+  .pinote-settings,
+  .pinote-context-menu-panel,
+  [data-radix-popper-content-wrapper],
+  [role="dialog"],
+  [role="alertdialog"] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .pinote-settings input,
+  .pinote-settings textarea,
+  [role="dialog"] input,
+  [role="dialog"] textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
   .pinote-settings button:not(:disabled) {
     cursor: pointer;
   }
@@ -355,6 +371,7 @@
     flex-direction: column;
     overflow-y: auto;
     user-select: text;
+    -webkit-user-select: text;
     background-color: transparent;
   }
 
