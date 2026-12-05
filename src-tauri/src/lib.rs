@@ -1053,6 +1053,56 @@ async fn sync_native_locale(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+const MACOS_QUIT_MENU_ID: &str = "pinote-macos-quit";
+
+#[cfg(target_os = "macos")]
+fn setup_macos_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
+
+    let quit_item = MenuItem::with_id(
+        app,
+        MACOS_QUIT_MENU_ID,
+        "Quit Pinote",
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
+    let app_submenu = SubmenuBuilder::new(app, "Pinote")
+        .about(None)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .item(&quit_item)
+        .build()?;
+    let edit_submenu = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .item(&PredefinedMenuItem::select_all(app, None)?)
+        .build()?;
+    let window_submenu = SubmenuBuilder::new(app, "Window")
+        .minimize()
+        .close_window()
+        .build()?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&app_submenu, &edit_submenu, &window_submenu])
+        .build()?;
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id() == MACOS_QUIT_MENU_ID {
+            app.exit(0);
+        }
+    });
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let startup_cli = cli::parse_startup();
@@ -1166,6 +1216,8 @@ pub fn run() {
             let native_locale = locale::resolve_preference(language);
             handle.manage(locale::NativeLocaleState::new(native_locale));
             tray::setup_tray(&handle)?;
+            #[cfg(target_os = "macos")]
+            setup_macos_menu(&handle)?;
             #[cfg(target_os = "windows")]
             if let Err(err) = sync_windows_shell_locale(&handle) {
                 error!("sync_windows_shell_locale_failed error={err}");
@@ -1210,8 +1262,8 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| {
-            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+        .run(|app, event| match event {
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
                 if app
                     .state::<document::DocumentService>()
                     .lifecycle
@@ -1224,5 +1276,25 @@ pub fn run() {
                     lifecycle::request_exit(app, code);
                 }
             }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } => {
+                if !has_visible_windows && !window::restore_latest_hidden_window(app) {
+                    open_new_note_window(app);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => {
+                let files: Vec<String> = urls
+                    .into_iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect();
+                let requests = parse_cli_open_note_requests(&files, None);
+                open_cli_note_windows(app, requests);
+            }
+            _ => {}
         });
 }
