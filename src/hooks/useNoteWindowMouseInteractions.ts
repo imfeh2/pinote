@@ -33,6 +33,9 @@ const WINDOW_RESIZE_HEIGHT_STEP = 30;
 const NOTE_OPACITY_MIN = 0;
 const NOTE_OPACITY_MAX = 1;
 const NOTE_OPACITY_STEP = 0.05;
+const WHEEL_STEP_THRESHOLD_PX = 48;
+const WHEEL_ACCUMULATOR_RESET_MS = 220;
+const OPACITY_PERSIST_DEBOUNCE_MS = 150;
 const DRAG_SAMPLE_INTERVAL_MS = 100;
 
 interface DragPosition {
@@ -99,15 +102,54 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
+interface WheelAccumulator {
+  delta: number;
+  lastAt: number;
+}
+
+function normalizeWheelDeltaY(event: WheelEvent) {
+  if (event.deltaMode === 1) return event.deltaY * 16;
+  if (event.deltaMode === 2) return event.deltaY * 120;
+  return event.deltaY;
+}
+
+function consumeWheelStep(
+  accumulator: WheelAccumulator,
+  deltaPx: number,
+  now: number,
+) {
+  if (deltaPx === 0) return 0;
+  if (
+    now - accumulator.lastAt > WHEEL_ACCUMULATOR_RESET_MS ||
+    (accumulator.delta !== 0 &&
+      Math.sign(accumulator.delta) !== Math.sign(deltaPx))
+  ) {
+    accumulator.delta = 0;
+  }
+  accumulator.lastAt = now;
+  accumulator.delta += deltaPx;
+  if (Math.abs(accumulator.delta) < WHEEL_STEP_THRESHOLD_PX) return 0;
+  const direction = accumulator.delta < 0 ? 1 : -1;
+  // 传统滚轮单次事件通常超过阈值，直接归零避免单格触发多次；触控板小步幅则保留余量平滑累加
+  if (Math.abs(deltaPx) >= WHEEL_STEP_THRESHOLD_PX) {
+    accumulator.delta = 0;
+  } else {
+    accumulator.delta += direction * WHEEL_STEP_THRESHOLD_PX;
+  }
+  return direction;
+}
+
 function modifierMatchesEvent(
   event: ModifierState,
   modifier: WheelResizeModifier,
+  physicalCtrlPressed?: boolean,
 ) {
   if (modifier === "none") return false;
   if (modifier === "alt") {
     return event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey;
   }
   if (modifier === "ctrl") {
+    if (physicalCtrlPressed === false) return false;
     return event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
   }
   if (modifier === "shift") {
@@ -145,6 +187,11 @@ export function useNoteWindowMouseInteractions(
     toggleAlwaysOnTop,
   } = options;
   const wheelResizeLock = useRef(false);
+  const physicalCtrlPressedRef = useRef(false);
+  const opacityWheelAccRef = useRef<WheelAccumulator>({ delta: 0, lastAt: 0 });
+  const resizeWheelAccRef = useRef<WheelAccumulator>({ delta: 0, lastAt: 0 });
+  const opacityPersistTimerRef = useRef<number | null>(null);
+  const pendingPersistedOpacityRef = useRef<number | null>(null);
   const middleDragState = useRef<MiddleDragState | null>(null);
   const middleDragPendingPosition = useRef<DragPosition | null>(null);
   const middleDragLastPosition = useRef<DragPosition | null>(null);
@@ -518,25 +565,47 @@ export function useNoteWindowMouseInteractions(
   ]);
 
   const resizeWindowByWheel = useCallback(
-    async (deltaY: number, anchorX: number, anchorY: number) => {
-      if (deltaY === 0 || wheelResizeLock.current) return;
+    async (direction: number, anchorX: number, anchorY: number) => {
+      if (direction === 0 || wheelResizeLock.current) return;
 
       wheelResizeLock.current = true;
       try {
-        const direction = deltaY < 0 ? 1 : -1;
-        const [size, position] = await Promise.all([
+        const [size, position, rawScaleFactor] = await Promise.all([
           appWindow.innerSize(),
           appWindow.outerPosition(),
+          appWindow.scaleFactor(),
         ]);
+        const scaleFactor =
+          Number.isFinite(rawScaleFactor) && rawScaleFactor > 0
+            ? rawScaleFactor
+            : 1;
+        const widthStep = Math.max(
+          1,
+          Math.round(WINDOW_RESIZE_WIDTH_STEP * scaleFactor),
+        );
+        const heightStep = Math.max(
+          1,
+          Math.round(WINDOW_RESIZE_HEIGHT_STEP * scaleFactor),
+        );
+        const minWidth = Math.max(
+          1,
+          Math.round(WINDOW_MIN_WIDTH * scaleFactor),
+        );
+        const minHeight = Math.max(
+          1,
+          Math.round(WINDOW_MIN_HEIGHT * scaleFactor),
+        );
+        const maxWidth = Math.round(WINDOW_MAX_WIDTH * scaleFactor);
+        const maxHeight = Math.round(WINDOW_MAX_HEIGHT * scaleFactor);
         const width = clamp(
-          size.width + WINDOW_RESIZE_WIDTH_STEP * direction,
-          WINDOW_MIN_WIDTH,
-          WINDOW_MAX_WIDTH,
+          size.width + widthStep * direction,
+          minWidth,
+          maxWidth,
         );
         const height = clamp(
-          size.height + WINDOW_RESIZE_HEIGHT_STEP * direction,
-          WINDOW_MIN_HEIGHT,
-          WINDOW_MAX_HEIGHT,
+          size.height + heightStep * direction,
+          minHeight,
+          maxHeight,
         );
         if (width === size.width && height === size.height) return;
         const viewportWidth = Math.max(window.innerWidth, 1);
@@ -569,12 +638,44 @@ export function useNoteWindowMouseInteractions(
     [appWindow, windowLabel],
   );
 
+  const scheduleOpacityPersist = useCallback(
+    (nextOpacity: number) => {
+      pendingPersistedOpacityRef.current = nextOpacity;
+      if (opacityPersistTimerRef.current !== null) {
+        window.clearTimeout(opacityPersistTimerRef.current);
+      }
+      opacityPersistTimerRef.current = window.setTimeout(() => {
+        opacityPersistTimerRef.current = null;
+        const pending = pendingPersistedOpacityRef.current;
+        pendingPersistedOpacityRef.current = null;
+        if (pending === null) return;
+        void persistWindowState(undefined, false, pending);
+      }, OPACITY_PERSIST_DEBOUNCE_MS);
+    },
+    [persistWindowState],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (opacityPersistTimerRef.current !== null) {
+        window.clearTimeout(opacityPersistTimerRef.current);
+        opacityPersistTimerRef.current = null;
+      }
+      const pending = pendingPersistedOpacityRef.current;
+      pendingPersistedOpacityRef.current = null;
+      if (pending !== null) {
+        void persistWindowState(undefined, false, pending);
+      }
+    };
+  }, [persistWindowState]);
+
   const adjustOpacityByWheel = useCallback(
-    (deltaY: number) => {
-      if (deltaY === 0) return;
-      const direction = deltaY < 0 ? 1 : -1;
+    (direction: number) => {
+      if (direction === 0) return;
       const nextOpacity = clamp(
-        noteOpacityRef.current + NOTE_OPACITY_STEP * direction,
+        Math.round(
+          (noteOpacityRef.current + NOTE_OPACITY_STEP * direction) * 100,
+        ) / 100,
         NOTE_OPACITY_MIN,
         NOTE_OPACITY_MAX,
       );
@@ -585,10 +686,34 @@ export function useNoteWindowMouseInteractions(
         windowId: windowLabel,
         next: nextOpacity,
       });
-      void persistWindowState(undefined, false, nextOpacity);
+      scheduleOpacityPersist(nextOpacity);
     },
-    [noteOpacityRef, persistWindowState, setNoteOpacityState, windowLabel],
+    [noteOpacityRef, scheduleOpacityPersist, setNoteOpacityState, windowLabel],
   );
+
+  useEffect(() => {
+    const isControlKey = (event: KeyboardEvent) =>
+      event.key === "Control" ||
+      event.code === "ControlLeft" ||
+      event.code === "ControlRight";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isControlKey(event)) physicalCtrlPressedRef.current = true;
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (isControlKey(event)) physicalCtrlPressedRef.current = false;
+    };
+    const handleBlur = () => {
+      physicalCtrlPressedRef.current = false;
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("keyup", handleKeyUp, true);
+    window.addEventListener("blur", handleBlur);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("keyup", handleKeyUp, true);
+      window.removeEventListener("blur", handleBlur);
+    };
+  }, []);
 
   useEffect(() => {
     if (interactionBlocked) return;
@@ -608,16 +733,44 @@ export function useNoteWindowMouseInteractions(
         }
       };
 
-      if (modifierMatchesEvent(event, wheelOpacityModifier)) {
+      const now = performance.now();
+      const deltaPx = normalizeWheelDeltaY(event);
+      if (
+        modifierMatchesEvent(
+          event,
+          wheelOpacityModifier,
+          physicalCtrlPressedRef.current,
+        )
+      ) {
         consumeWheelEvent();
         closeContextMenu();
-        adjustOpacityByWheel(event.deltaY);
+        const direction = consumeWheelStep(
+          opacityWheelAccRef.current,
+          deltaPx,
+          now,
+        );
+        if (direction !== 0) adjustOpacityByWheel(direction);
         return;
       }
-      if (!modifierMatchesEvent(event, wheelResizeModifier)) return;
+      if (
+        !modifierMatchesEvent(
+          event,
+          wheelResizeModifier,
+          physicalCtrlPressedRef.current,
+        )
+      ) {
+        return;
+      }
       consumeWheelEvent();
       closeContextMenu();
-      void resizeWindowByWheel(event.deltaY, event.clientX, event.clientY);
+      const direction = consumeWheelStep(
+        resizeWheelAccRef.current,
+        deltaPx,
+        now,
+      );
+      if (direction !== 0) {
+        void resizeWindowByWheel(direction, event.clientX, event.clientY);
+      }
     };
 
     window.addEventListener("wheel", handleWindowWheel, {

@@ -324,8 +324,14 @@
   .pinote-scrollbar {
     --pinote-scrollbar-thumb: var(--color-scrollbar-thumb);
     --pinote-scrollbar-track: var(--color-scrollbar-track);
-    scrollbar-width: thin;
-    scrollbar-color: var(--pinote-scrollbar-thumb) var(--pinote-scrollbar-track);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .pinote-scrollbar {
+      scrollbar-width: thin;
+      scrollbar-color: var(--pinote-scrollbar-thumb)
+        var(--pinote-scrollbar-track);
+    }
   }
 
   .pinote-window .pinote-scrollbar {

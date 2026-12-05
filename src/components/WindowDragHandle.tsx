@@ -39,9 +39,19 @@ export function WindowDragHandle({
     moveQueue.current = moveQueue.current
       .then(async () => {
         const appWindow = getCurrentWindow();
-        const position = await appWindow.outerPosition();
+        const [position, rawScaleFactor] = await Promise.all([
+          appWindow.outerPosition(),
+          appWindow.scaleFactor(),
+        ]);
+        const scaleFactor =
+          Number.isFinite(rawScaleFactor) && rawScaleFactor > 0
+            ? rawScaleFactor
+            : 1;
         await appWindow.setPosition(
-          new PhysicalPosition(position.x + offset[0], position.y + offset[1]),
+          new PhysicalPosition(
+            position.x + Math.round(offset[0] * scaleFactor),
+            position.y + Math.round(offset[1] * scaleFactor),
+          ),
         );
       })
       .catch((error) => {

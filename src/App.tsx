@@ -102,7 +102,7 @@ function App({
   const noteReadOnlyRef = useRef(initialReadOnly);
   const noteScrollTopRef = useRef(initialScrollTop);
   const [runtimePlatform, setRuntimePlatform] =
-    useState<RuntimePlatform>("other");
+    useState<RuntimePlatform | null>(null);
   const [noteReadOnly, setNoteReadOnly] = useState(initialReadOnly);
   const [broughtBackFeedback, setBroughtBackFeedback] = useState(false);
 
@@ -350,6 +350,7 @@ function App({
   );
 
   useEffect(() => {
+    if (!runtimePlatform) return;
     const applyEffects = async () => {
       if (runtimePlatform === "windows") {
         const selectedEffect = settings.noteGlassEffectWindows;

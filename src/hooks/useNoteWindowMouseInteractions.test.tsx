@@ -14,6 +14,11 @@ import type {
 const mocks = vi.hoisted(() => ({
   startDragging: vi.fn(),
   setPosition: vi.fn(),
+  setSize: vi.fn(),
+  innerSize: vi.fn(),
+  scaleFactor: vi.fn(),
+  setNoteOpacityState: vi.fn(),
+  persistWindowState: vi.fn(),
   toggleAlwaysOnTop: vi.fn(),
   openNoteContextMenu: vi.fn(),
 }));
@@ -27,8 +32,10 @@ vi.mock("@/lib/logger", () => ({ logError: vi.fn(), logInfo: vi.fn() }));
 const appWindow = {
   startDragging: mocks.startDragging,
   setPosition: mocks.setPosition,
+  setSize: mocks.setSize,
+  innerSize: mocks.innerSize,
   outerPosition: async () => ({ x: 100, y: 100 }),
-  scaleFactor: async () => 1,
+  scaleFactor: mocks.scaleFactor,
 } as unknown as ReturnType<typeof getCurrentWindow>;
 
 function Harness({
@@ -53,8 +60,8 @@ function Harness({
     noteOpacityRef: { current: 1 },
     noteReadOnlyRef: { current: false },
     noteScrollTopRef: { current: 0 },
-    persistWindowState: async () => true,
-    setNoteOpacityState: () => {},
+    persistWindowState: mocks.persistWindowState,
+    setNoteOpacityState: mocks.setNoteOpacityState,
     toggleAlwaysOnTop: mocks.toggleAlwaysOnTop,
   });
   return (
@@ -119,6 +126,11 @@ async function drag(button: number) {
 beforeEach(() => {
   mocks.startDragging.mockReset().mockResolvedValue(undefined);
   mocks.setPosition.mockReset().mockResolvedValue(undefined);
+  mocks.setSize.mockReset().mockResolvedValue(undefined);
+  mocks.innerSize.mockReset().mockResolvedValue({ width: 600, height: 800 });
+  mocks.scaleFactor.mockReset().mockResolvedValue(1);
+  mocks.setNoteOpacityState.mockReset();
+  mocks.persistWindowState.mockReset().mockResolvedValue(true);
   mocks.toggleAlwaysOnTop.mockReset();
   mocks.openNoteContextMenu.mockReset().mockResolvedValue(undefined);
 });
@@ -242,4 +254,58 @@ test("contextmenu fired on mousedown does not interrupt right-button drag or ope
     mouse("mouseup", { button: 2, screenX: 20, screenY: 20 });
   });
   expect(mocks.openNoteContextMenu).toHaveBeenCalledOnce();
+});
+
+test("trackpad pinch ctrlKey wheel does not change opacity without physical Control, and small deltas accumulate", async () => {
+  await render(["middle"], "alt", "alt");
+  const dispatchCtrlWheel = (deltaY: number) => {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY,
+    });
+    Object.defineProperty(event, "ctrlKey", { value: true });
+    document.body.dispatchEvent(event);
+    return event;
+  };
+
+  // 未按下物理 Control 键时，模拟触控板双指捏合合成的 ctrlKey wheel 事件不应被拦截
+  const pinch = dispatchCtrlWheel(60);
+  expect(pinch.defaultPrevented).toBe(false);
+  expect(mocks.setNoteOpacityState).not.toHaveBeenCalled();
+
+  // 按下物理 Control 键后，细碎触控板增量需累积到阈值才触发一次透明度步进
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Control", code: "ControlLeft" }),
+  );
+  expect(dispatchCtrlWheel(20).defaultPrevented).toBe(true);
+  expect(mocks.setNoteOpacityState).not.toHaveBeenCalled();
+  expect(dispatchCtrlWheel(20).defaultPrevented).toBe(true);
+  expect(mocks.setNoteOpacityState).not.toHaveBeenCalled();
+  expect(dispatchCtrlWheel(12).defaultPrevented).toBe(true);
+  expect(mocks.setNoteOpacityState).toHaveBeenCalledTimes(1);
+  expect(mocks.setNoteOpacityState).toHaveBeenLastCalledWith(0.95);
+  window.dispatchEvent(
+    new KeyboardEvent("keyup", { key: "Control", code: "ControlLeft" }),
+  );
+});
+
+test("wheel resize scales step size with display scale factor", async () => {
+  mocks.scaleFactor.mockResolvedValue(2);
+  mocks.innerSize.mockResolvedValue({ width: 600, height: 800 });
+  await render(["middle"], "alt", "alt");
+  await act(async () => {
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: -100,
+    });
+    Object.defineProperty(event, "altKey", { value: true });
+    document.body.dispatchEvent(event);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(mocks.setSize).toHaveBeenCalledWith(
+    expect.objectContaining({ width: 648, height: 860 }),
+  );
 });
