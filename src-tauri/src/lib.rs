@@ -524,17 +524,24 @@ fn open_cli_note_windows(app: &tauri::AppHandle, requests: Vec<CliOpenNoteReques
 }
 
 pub(crate) fn open_new_note_window(app: &tauri::AppHandle) {
+    let focused_note = app
+        .webview_windows()
+        .into_iter()
+        .find(|(label, window)| label.starts_with("note-") && window.is_focused().unwrap_or(false));
+    let mut options = OpenNoteWindowOptions {
+        center_on_create: Some(true),
+        skip_taskbar: Some(load_hide_note_windows_from_taskbar(app)),
+        ..Default::default()
+    };
+    if let Some((label, window)) = focused_note {
+        options.always_on_top = window.is_always_on_top().ok();
+        if let Ok(Some(cached)) = window_state::get_window_state(app, &label) {
+            options.opacity = Some(cached.opacity);
+        }
+    }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = create_note_window(
-            handle,
-            Some(OpenNoteWindowOptions {
-                center_on_create: Some(true),
-                ..Default::default()
-            }),
-        )
-        .await
-        {
+        if let Err(error) = create_note_window(handle, Some(options)).await {
             error!("new_note_failed error={error}");
         }
     });
