@@ -12,30 +12,20 @@ import { logError } from "@/lib/logger";
 import { eventToShortcut, formatShortcutForDisplay } from "@/lib/shortcuts";
 import { pauseGlobalShortcuts, resumeGlobalShortcuts } from "@/lib/windowApi";
 
-let shortcutTransitionQueue: Promise<void> = Promise.resolve();
-
-function enqueueShortcutTransition(task: () => Promise<void>) {
-  shortcutTransitionQueue = shortcutTransitionQueue.then(task, task);
-}
-
 function pauseShortcuts() {
-  enqueueShortcutTransition(() =>
-    pauseGlobalShortcuts().catch((error) =>
-      logError("shortcuts", "pause_global_shortcuts_failed", error),
-    ),
+  void pauseGlobalShortcuts().catch((error) =>
+    logError("shortcuts", "pause_global_shortcuts_failed", error),
   );
 }
 
 function resumeShortcuts() {
-  enqueueShortcutTransition(() =>
-    resumeGlobalShortcuts().then(
-      (snapshot) => {
-        for (const message of snapshot.errors) {
-          logError("shortcuts", "resume_global_shortcuts_failed", message);
-        }
-      },
-      (error) => logError("shortcuts", "resume_global_shortcuts_failed", error),
-    ),
+  void resumeGlobalShortcuts().then(
+    (snapshot) => {
+      for (const message of snapshot.errors) {
+        logError("shortcuts", "resume_global_shortcuts_failed", message);
+      }
+    },
+    (error) => logError("shortcuts", "resume_global_shortcuts_failed", error),
   );
 }
 
@@ -69,6 +59,21 @@ export function ShortcutInput({
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>) => {
+      if (
+        event.nativeEvent.isComposing ||
+        event.keyCode === 229 ||
+        event.key === "Process"
+      ) {
+        return;
+      }
+      if (
+        event.key === "Tab" &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey
+      ) {
+        return;
+      }
       event.preventDefault();
       const next = eventToShortcut(event);
       if (!next) return;

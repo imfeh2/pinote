@@ -141,7 +141,7 @@ export function eventToShortcut(event: ShortcutLikeEvent): string | null {
     event.altKey || event.ctrlKey || event.metaKey || event.key === "Dead";
   const rawKey =
     (usePhysicalCode ? keyFromCode(event.code) : null) ?? event.key;
-  if (rawKey === "Dead") return null;
+  if (rawKey === "Dead" || rawKey === "Process") return null;
   const key = normalizeToken(rawKey);
   if (!key || isModifier(key)) return null;
   const modifiers: string[] = [];

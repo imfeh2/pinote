@@ -77,3 +77,39 @@ test("leaving the page while recording turns the global shortcuts back on", asyn
   expect(resume).toHaveBeenCalled();
   container.remove();
 });
+
+test("ignores IME Process events and allows plain Tab focus navigation", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const change = vi.fn();
+  await act(async () =>
+    root.render(
+      <ShortcutInput label="New note" value="Alt+E" onChange={change} />,
+    ),
+  );
+  const button = container.querySelector("button");
+  if (!button) throw new Error("Missing shortcut button");
+  await act(async () => button.click());
+
+  const imeEvent = new KeyboardEvent("keydown", {
+    key: "Process",
+    bubbles: true,
+    cancelable: true,
+  });
+  const tabEvent = new KeyboardEvent("keydown", {
+    key: "Tab",
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    button.dispatchEvent(imeEvent);
+    button.dispatchEvent(tabEvent);
+  });
+
+  expect(change).not.toHaveBeenCalled();
+  expect(tabEvent.defaultPrevented).toBe(false);
+  await act(async () => root.unmount());
+  container.remove();
+});

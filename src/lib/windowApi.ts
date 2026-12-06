@@ -95,18 +95,35 @@ export async function getRuntimePlatform() {
   return invoke<RuntimePlatform>("get_runtime_platform");
 }
 
+let globalShortcutQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueGlobalShortcutTask<T>(task: () => Promise<T>): Promise<T> {
+  const next = globalShortcutQueue.then(task, task);
+  globalShortcutQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
 export async function setGlobalShortcuts(shortcuts: GlobalShortcutConfig) {
-  return invoke<GlobalShortcutRegistrationSnapshot>("set_global_shortcuts", {
-    shortcuts,
-  });
+  return enqueueGlobalShortcutTask(() =>
+    invoke<GlobalShortcutRegistrationSnapshot>("set_global_shortcuts", {
+      shortcuts,
+    }),
+  );
 }
 
 export async function pauseGlobalShortcuts() {
-  return invoke<void>("pause_global_shortcuts");
+  return enqueueGlobalShortcutTask(() =>
+    invoke<void>("pause_global_shortcuts"),
+  );
 }
 
 export async function resumeGlobalShortcuts() {
-  return invoke<GlobalShortcutRegistrationSnapshot>("resume_global_shortcuts");
+  return enqueueGlobalShortcutTask(() =>
+    invoke<GlobalShortcutRegistrationSnapshot>("resume_global_shortcuts"),
+  );
 }
 
 export async function setNoteWindowsSkipTaskbar(skipTaskbar: boolean) {
