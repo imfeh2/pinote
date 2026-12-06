@@ -1,10 +1,8 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { exists, mkdir } from "@tauri-apps/plugin-fs";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-import type { TFunction } from "i18next";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertDialog } from "@/components/AlertDialog";
@@ -26,49 +24,34 @@ import {
 } from "@/components/settings/shared";
 import { UpdateDialog } from "@/components/settings/UpdateDialog";
 import { WindowSection } from "@/components/settings/WindowSection";
+import { useAppUpdates } from "@/hooks/useAppUpdates";
 import { useInterfaceFont } from "@/hooks/useInterfaceFont";
+import { useNoteHistorySearch } from "@/hooks/useNoteHistorySearch";
 import { useSettings } from "@/hooks/useSettings";
+import { useSettingsWindowChrome } from "@/hooks/useSettingsWindowChrome";
+import { useSystemIntegrations } from "@/hooks/useSystemIntegrations";
 import { useTheme } from "@/hooks/useTheme";
 import { exportAppData } from "@/lib/dataExport";
 import { saveDiagnosticReport } from "@/lib/diagnostics";
 import { feedbackUrl } from "@/lib/feedback";
 import { getLegacyNoteCount } from "@/lib/legacyNotes";
 import { logError } from "@/lib/logger";
-import {
-  type NoteHistorySearchResult,
-  type NoteHistorySearchSnapshot,
-  searchNoteHistory,
-} from "@/lib/noteHistory";
 import { resolveDefaultNotesDirectory } from "@/lib/notes";
 import {
   getPlatformCapabilities,
   useResolvedRuntimePlatform,
 } from "@/lib/platform";
 import { normalizeShortcut } from "@/lib/shortcuts";
-import {
-  checkForUpdates,
-  downloadUpdate,
-  getUpdateState,
-  installUpdate,
-  subscribeUpdateState,
-  type UpdateSnapshot,
-} from "@/lib/updater";
 import { cn } from "@/lib/utils";
 import {
   bringNoteWindowsBackOnScreen,
-  getDefaultMarkdownOpenEnabled,
-  getOpenWithPinoteEnabled,
-  openNoteWindow,
-  setDefaultMarkdownOpenEnabled,
   setGlobalShortcuts,
   setNoteWindowsSkipTaskbar,
-  setOpenWithPinoteEnabled,
 } from "@/lib/windowApi";
 
 import type { SettingsPatch } from "@/stores/settingsStore";
 
 const REPOSITORY_URL = "https://github.com/imfeh2/pinote";
-const HISTORY_SEARCH_DEBOUNCE_MS = 120;
 const settingsSections = new Set<SettingsSection>(
   sections.map((section) => section.id),
 );
@@ -82,11 +65,6 @@ const emptyGlobalShortcutRegistration: Record<
   toggleVisibleWindows: null,
 };
 
-function getErrorMessage(error: unknown, t: TFunction<"settings">) {
-  void error;
-  return t("errors.unknown");
-}
-
 function formatDateTime(value: string, locale: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -97,33 +75,6 @@ function formatDateTime(value: string, locale: string) {
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
-}
-
-function getUpdateStatusText(
-  snapshot: UpdateSnapshot,
-  t: TFunction<"settings">,
-) {
-  if (snapshot.state === "idle") return t("updateStatus.idle");
-  if (snapshot.state === "checking") return t("updateStatus.checking");
-  if (snapshot.state === "available") {
-    return t("updateStatus.available", {
-      version: snapshot.latestVersion ?? t("common.unknown"),
-    });
-  }
-  if (snapshot.state === "upToDate") return t("updateStatus.upToDate");
-  if (snapshot.state === "downloading") {
-    if (snapshot.downloadProgress !== null) {
-      return t("updateStatus.downloadingProgress", {
-        progress: snapshot.downloadProgress,
-      });
-    }
-    return t("updateStatus.downloading");
-  }
-  if (snapshot.state === "readyToRestart") {
-    return t("updateStatus.readyToRestart");
-  }
-  if (snapshot.state === "error") return t("updateStatus.failed");
-  return t("updateStatus.unavailable");
 }
 
 function getInitialSection(): SettingsSection {
@@ -139,6 +90,7 @@ export function SettingsApp() {
   useTheme();
   useInterfaceFont();
   const { t, i18n } = useTranslation("settings");
+  const unknownErrorMessage = t("errors.unknown");
   const { settings, updateSettings: saveSettings } = useSettings();
   const [settingsError, setSettingsError] = useState(false);
   const settingsErrorFocusRef = useRef<HTMLElement | null>(null);
@@ -163,25 +115,6 @@ export function SettingsApp() {
     getInitialSection(),
   );
   const [shortcutInvalid, setShortcutInvalid] = useState(false);
-  const [startupError, setStartupError] = useState<string | null>(null);
-  const [startupBusy, setStartupBusy] = useState(false);
-  const [startupEnabled, setStartupEnabled] = useState<boolean | null>(null);
-  const [contextMenuEnabled, setContextMenuEnabled] = useState<boolean | null>(
-    null,
-  );
-  const [defaultOpenEnabled, setDefaultOpenEnabled] = useState<boolean | null>(
-    null,
-  );
-  const [updateBusy, setUpdateBusy] = useState(false);
-  const [updateActionError, setUpdateActionError] = useState<string | null>(
-    null,
-  );
-  const [updateSnapshot, setUpdateSnapshot] = useState<UpdateSnapshot>(() =>
-    getUpdateState(),
-  );
-  const [updateDialogDismissedVersion, setUpdateDialogDismissedVersion] =
-    useState<string | null>(null);
-  const pendingUpdateCheckVersionRef = useRef<string | null>(null);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [legacyNoteCount, setLegacyNoteCount] = useState(0);
   const [aboutError, setAboutError] = useState<string | null>(null);
@@ -199,10 +132,6 @@ export function SettingsApp() {
   );
   const [notesDirectoryBusy, setNotesDirectoryBusy] = useState(false);
   const [defaultNotesDirectory, setDefaultNotesDirectory] = useState("");
-  const [contextMenuBusy, setContextMenuBusy] = useState(false);
-  const [contextMenuError, setContextMenuError] = useState<string | null>(null);
-  const [defaultOpenBusy, setDefaultOpenBusy] = useState(false);
-  const [defaultOpenError, setDefaultOpenError] = useState<string | null>(null);
   const [taskbarBusy, setTaskbarBusy] = useState(false);
   const [taskbarError, setTaskbarError] = useState<"save" | "apply" | null>(
     null,
@@ -214,55 +143,78 @@ export function SettingsApp() {
   const [bringNotesBackCount, setBringNotesBackCount] = useState<number | null>(
     null,
   );
-  const [historyRequest, setHistoryRequest] = useState({ query: "" });
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [historySearch, setHistorySearch] = useState<NoteHistorySearchSnapshot>(
-    {
-      results: [],
-      total: 0,
-    },
-  );
-  const [historyOpeningPath, setHistoryOpeningPath] = useState<string | null>(
-    null,
-  );
   const runtimePlatform = useResolvedRuntimePlatform();
   const platformCapabilities = useMemo(
     () => getPlatformCapabilities(runtimePlatform),
     [runtimePlatform],
   );
-  const [windowMaximized, setWindowMaximized] = useState(false);
-  const [windowFullscreen, setWindowFullscreen] = useState(false);
   const [globalShortcutRegistration, setGlobalShortcutRegistration] = useState<{
     signature: string;
     values: Record<GlobalShortcutKey, boolean | null>;
   } | null>(null);
 
-  const canDownloadUpdate =
-    updateSnapshot.state === "available" ||
-    (updateSnapshot.available && updateSnapshot.state === "error");
-  const canInstallUpdate = updateSnapshot.state === "readyToRestart";
-  const updateStatusText = getUpdateStatusText(updateSnapshot, t);
-  const updateError =
-    updateActionError || updateSnapshot.error ? t("updateStatus.failed") : null;
-  const isCheckingUpdate = updateSnapshot.state === "checking";
-  const isDownloadingUpdate = updateSnapshot.state === "downloading";
-  const shouldShowUpdateDialog =
-    updateSnapshot.available &&
-    updateSnapshot.latestVersion !== undefined &&
-    settings.pendingUpdatePromptVersion === updateSnapshot.latestVersion &&
-    settings.dismissedUpdateVersion !== updateSnapshot.latestVersion &&
-    updateDialogDismissedVersion !== updateSnapshot.latestVersion &&
-    (updateSnapshot.state === "available" ||
-      updateSnapshot.state === "downloading" ||
-      updateSnapshot.state === "readyToRestart" ||
-      updateSnapshot.state === "error");
-  const pendingUpdatePromptVersion = settings.pendingUpdatePromptVersion;
-  const waitingForUpdatePrompt =
-    Boolean(pendingUpdatePromptVersion) &&
-    pendingUpdatePromptVersion !== settings.dismissedUpdateVersion &&
-    pendingUpdatePromptVersion !== updateDialogDismissedVersion &&
-    (updateSnapshot.state === "idle" || updateSnapshot.state === "checking");
+  const {
+    windowMaximized,
+    windowFullscreen,
+    handleMinimizeWindow,
+    handleToggleMaximizeWindow,
+    handleCloseWindow,
+  } = useSettingsWindowChrome(settingsWindow);
+
+  const {
+    startupEnabled,
+    startupBusy,
+    startupError,
+    contextMenuEnabled,
+    contextMenuBusy,
+    contextMenuError,
+    defaultOpenEnabled,
+    defaultOpenBusy,
+    defaultOpenError,
+    handleLaunchAtStartup,
+    handleContextMenuIntegration,
+    handleDefaultOpenIntegration,
+  } = useSystemIntegrations({
+    hasWindowsShellIntegration: platformCapabilities.hasWindowsShellIntegration,
+    unknownErrorMessage,
+  });
+
+  const {
+    historyQuery,
+    historyLoading,
+    historyError,
+    historyResults,
+    historyTotal,
+    historyOpeningPath,
+    setHistoryQuery,
+    handleOpenHistoryItem,
+    handleHistoryDeleted,
+  } = useNoteHistorySearch({
+    active: activeSection === "history",
+    unknownErrorMessage,
+  });
+
+  const {
+    updateBusy,
+    updateSnapshot,
+    canDownloadUpdate,
+    canInstallUpdate,
+    updateStatusText,
+    updateError,
+    isCheckingUpdate,
+    isDownloadingUpdate,
+    shouldShowUpdateDialog,
+    waitingForUpdatePrompt,
+    handleManualUpdateCheck,
+    handleDownloadUpdate,
+    handleInstallUpdate,
+    handleUpdateLater,
+  } = useAppUpdates({
+    settings,
+    updateSettings,
+    t,
+  });
+
   const customNotesDirectory = settings.newNoteDirectory.trim();
   const effectiveNotesDirectory = customNotesDirectory || defaultNotesDirectory;
   const globalShortcutRegistrationSignature = [
@@ -339,55 +291,6 @@ export function SettingsApp() {
     settings.shortcuts.toggleVisibleWindows,
   ]);
 
-  const handleLaunchAtStartup = useCallback(async () => {
-    if (startupEnabled === null) return;
-    const next = !startupEnabled;
-    setStartupBusy(true);
-    try {
-      if (next) {
-        await enable();
-      } else {
-        await disable();
-      }
-      setStartupError(null);
-      setStartupEnabled(next);
-    } catch (error) {
-      setStartupError(getErrorMessage(error, t));
-    } finally {
-      setStartupBusy(false);
-    }
-  }, [startupEnabled, t]);
-
-  const handleContextMenuIntegration = useCallback(async () => {
-    if (contextMenuEnabled === null) return;
-    const next = !contextMenuEnabled;
-    setContextMenuBusy(true);
-    try {
-      const enabled = await setOpenWithPinoteEnabled(next);
-      setContextMenuEnabled(enabled);
-      setContextMenuError(null);
-    } catch (error) {
-      setContextMenuError(getErrorMessage(error, t));
-    } finally {
-      setContextMenuBusy(false);
-    }
-  }, [contextMenuEnabled, t]);
-
-  const handleDefaultOpenIntegration = useCallback(async () => {
-    if (defaultOpenEnabled === null) return;
-    const next = !defaultOpenEnabled;
-    setDefaultOpenBusy(true);
-    try {
-      const enabled = await setDefaultMarkdownOpenEnabled(next);
-      setDefaultOpenEnabled(enabled);
-      setDefaultOpenError(null);
-    } catch (error) {
-      setDefaultOpenError(getErrorMessage(error, t));
-    } finally {
-      setDefaultOpenBusy(false);
-    }
-  }, [defaultOpenEnabled, t]);
-
   const handleTaskbarVisibility = useCallback(
     async (retry = false) => {
       const next = retry
@@ -419,77 +322,30 @@ export function SettingsApp() {
     try {
       const moved = await bringNoteWindowsBackOnScreen();
       setBringNotesBackCount(moved);
-    } catch (error) {
-      setBringNotesBackError(getErrorMessage(error, t));
+    } catch {
+      setBringNotesBackError(unknownErrorMessage);
     } finally {
       setBringNotesBackBusy(false);
     }
-  }, [t]);
-
-  const handleManualUpdateCheck = useCallback(async () => {
-    setUpdateBusy(true);
-    setUpdateActionError(null);
-    try {
-      await checkForUpdates("manual");
-    } catch (error) {
-      setUpdateActionError(getErrorMessage(error, t));
-    } finally {
-      setUpdateBusy(false);
-    }
-  }, [t]);
-
-  const handleDownloadUpdate = useCallback(async () => {
-    setUpdateBusy(true);
-    setUpdateActionError(null);
-    try {
-      await downloadUpdate();
-    } catch (error) {
-      setUpdateActionError(getErrorMessage(error, t));
-    } finally {
-      setUpdateBusy(false);
-    }
-  }, [t]);
-
-  const handleInstallUpdate = useCallback(async () => {
-    setUpdateBusy(true);
-    setUpdateActionError(null);
-    try {
-      await installUpdate();
-    } catch (error) {
-      setUpdateActionError(getErrorMessage(error, t));
-    } finally {
-      setUpdateBusy(false);
-    }
-  }, [t]);
-
-  const handleUpdateLater = useCallback(() => {
-    const latestVersion = updateSnapshot.latestVersion;
-    if (!latestVersion) return;
-    setUpdateDialogDismissedVersion(latestVersion);
-    setUpdateActionError(null);
-    updateSettings({
-      pendingUpdatePromptVersion: "",
-      dismissedUpdateVersion: latestVersion,
-    });
-  }, [updateSettings, updateSnapshot.latestVersion]);
+  }, [unknownErrorMessage]);
 
   const handleOpenRepository = useCallback(async () => {
     try {
       await openUrl(REPOSITORY_URL);
       setAboutError(null);
-    } catch (error) {
-      setAboutError(getErrorMessage(error, t));
+    } catch {
+      setAboutError(unknownErrorMessage);
     }
-  }, [t]);
+  }, [unknownErrorMessage]);
 
   const handleOpenFeedback = useCallback(async () => {
     try {
       await openUrl(feedbackUrl(REPOSITORY_URL, appVersion ?? "unknown"));
       setAboutError(null);
-    } catch (error) {
-      setAboutError(getErrorMessage(error, t));
+    } catch {
+      setAboutError(unknownErrorMessage);
     }
-  }, [appVersion, t]);
+  }, [appVersion, unknownErrorMessage]);
 
   const handleExportData = useCallback(async () => {
     if (dataExportPending.current) return;
@@ -517,12 +373,12 @@ export function SettingsApp() {
       const result = await saveDiagnosticReport();
       if (!result) return;
       setDiagnosticFileCount(result.logFileCount);
-    } catch (error) {
-      setDiagnosticError(getErrorMessage(error, t));
+    } catch {
+      setDiagnosticError(unknownErrorMessage);
     } finally {
       setDiagnosticBusy(false);
     }
-  }, [t]);
+  }, [unknownErrorMessage]);
 
   const handleChooseNotesDirectory = useCallback(async () => {
     setNotesDirectoryBusy(true);
@@ -536,12 +392,12 @@ export function SettingsApp() {
       if (typeof selectedPath !== "string" || !selectedPath.trim()) return;
       await saveSettings({ newNoteDirectory: selectedPath.trim() });
       setNotesDirectoryError(null);
-    } catch (error) {
-      setNotesDirectoryError(getErrorMessage(error, t));
+    } catch {
+      setNotesDirectoryError(unknownErrorMessage);
     } finally {
       setNotesDirectoryBusy(false);
     }
-  }, [effectiveNotesDirectory, t, saveSettings]);
+  }, [effectiveNotesDirectory, unknownErrorMessage, saveSettings]);
 
   const handleOpenNotesDirectory = useCallback(async () => {
     const targetDirectory = effectiveNotesDirectory.trim();
@@ -556,84 +412,12 @@ export function SettingsApp() {
       }
       await openPath(targetDirectory);
       setNotesDirectoryError(null);
-    } catch (error) {
-      setNotesDirectoryError(getErrorMessage(error, t));
+    } catch {
+      setNotesDirectoryError(unknownErrorMessage);
     } finally {
       setNotesDirectoryBusy(false);
     }
-  }, [customNotesDirectory, effectiveNotesDirectory, t]);
-
-  const handleOpenHistoryItem = useCallback(
-    async (item: NoteHistorySearchResult) => {
-      const notePath = item.notePath.trim();
-      if (!notePath) return;
-      setHistoryOpeningPath(notePath);
-      try {
-        await openNoteWindow({
-          notePath,
-          visibility: "visible",
-          focus: true,
-        });
-        setHistoryError(null);
-        setHistoryRequest((current) => ({ ...current }));
-      } catch (error) {
-        setHistoryError(getErrorMessage(error, t));
-      } finally {
-        setHistoryOpeningPath(null);
-      }
-    },
-    [t],
-  );
-
-  useEffect(() => {
-    let active = true;
-    isEnabled()
-      .then((enabled) => {
-        if (!active) return;
-        setStartupEnabled(enabled);
-      })
-      .catch((error) => {
-        if (!active) return;
-        setStartupError(getErrorMessage(error, t));
-      });
-    return () => {
-      active = false;
-    };
-  }, [t]);
-
-  useEffect(() => {
-    if (!platformCapabilities.hasWindowsShellIntegration) return;
-    let active = true;
-    getOpenWithPinoteEnabled()
-      .then((enabled) => {
-        if (!active) return;
-        setContextMenuEnabled(enabled);
-      })
-      .catch((error) => {
-        if (!active) return;
-        setContextMenuError(getErrorMessage(error, t));
-      });
-    return () => {
-      active = false;
-    };
-  }, [platformCapabilities.hasWindowsShellIntegration, t]);
-
-  useEffect(() => {
-    if (!platformCapabilities.hasWindowsShellIntegration) return;
-    let active = true;
-    getDefaultMarkdownOpenEnabled()
-      .then((enabled) => {
-        if (!active) return;
-        setDefaultOpenEnabled(enabled);
-      })
-      .catch((error) => {
-        if (!active) return;
-        setDefaultOpenError(getErrorMessage(error, t));
-      });
-    return () => {
-      active = false;
-    };
-  }, [platformCapabilities.hasWindowsShellIntegration, t]);
+  }, [customNotesDirectory, effectiveNotesDirectory, unknownErrorMessage]);
 
   useEffect(() => {
     let active = true;
@@ -642,46 +426,14 @@ export function SettingsApp() {
         if (!active) return;
         setDefaultNotesDirectory(directory);
       })
-      .catch((error) => {
+      .catch(() => {
         if (!active) return;
-        setNotesDirectoryError(getErrorMessage(error, t));
+        setNotesDirectoryError(unknownErrorMessage);
       });
     return () => {
       active = false;
     };
-  }, [t]);
-
-  useEffect(() => {
-    if (activeSection !== "history") return;
-    let active = true;
-    setHistoryLoading(true);
-    const timer = window.setTimeout(() => {
-      searchNoteHistory(historyRequest.query)
-        .then((snapshot) => {
-          if (!active) return;
-          setHistorySearch(snapshot);
-          setHistoryError(null);
-        })
-        .catch((error) => {
-          if (!active) return;
-          setHistoryError(getErrorMessage(error, t));
-        })
-        .finally(() => {
-          if (!active) return;
-          setHistoryLoading(false);
-        });
-    }, HISTORY_SEARCH_DEBOUNCE_MS);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [activeSection, historyRequest, t]);
-
-  useEffect(() => {
-    return subscribeUpdateState((next) => {
-      setUpdateSnapshot(next);
-    });
-  }, []);
+  }, [unknownErrorMessage]);
 
   useEffect(() => {
     void getLegacyNoteCount()
@@ -713,47 +465,6 @@ export function SettingsApp() {
       unlisten?.();
     };
   }, [settingsWindow]);
-
-  useEffect(() => {
-    const pendingVersion = settings.pendingUpdatePromptVersion;
-    if (!pendingVersion) return;
-    if (pendingUpdateCheckVersionRef.current === pendingVersion) return;
-    if (
-      updateSnapshot.state === "checking" ||
-      updateSnapshot.state === "downloading" ||
-      updateSnapshot.state === "readyToRestart"
-    ) {
-      return;
-    }
-    if (
-      updateSnapshot.available &&
-      updateSnapshot.latestVersion === pendingVersion
-    )
-      return;
-    pendingUpdateCheckVersionRef.current = pendingVersion;
-    checkForUpdates("silent").catch(() => {});
-  }, [
-    settings.pendingUpdatePromptVersion,
-    updateSnapshot.available,
-    updateSnapshot.latestVersion,
-    updateSnapshot.state,
-  ]);
-
-  useEffect(() => {
-    if (!settings.lastUpdateCheckAt && updateSnapshot.state === "idle") {
-      checkForUpdates("silent").catch(() => {});
-    }
-  }, [settings.lastUpdateCheckAt, updateSnapshot.state]);
-
-  useEffect(() => {
-    if (!updateSnapshot.lastCheckedAt) return;
-    if (settings.lastUpdateCheckAt === updateSnapshot.lastCheckedAt) return;
-    updateSettings({ lastUpdateCheckAt: updateSnapshot.lastCheckedAt });
-  }, [
-    settings.lastUpdateCheckAt,
-    updateSettings,
-    updateSnapshot.lastCheckedAt,
-  ]);
 
   useEffect(() => {
     let active = true;
@@ -834,24 +545,15 @@ export function SettingsApp() {
       />
     ) : activeSection === "history" ? (
       <HistorySection
-        historyQuery={historyRequest.query}
+        historyQuery={historyQuery}
         historyLoading={historyLoading}
-        historyResults={historySearch.results}
-        historyTotal={historySearch.total}
+        historyResults={historyResults}
+        historyTotal={historyTotal}
         historyOpeningPath={historyOpeningPath}
         historyError={historyError}
-        setHistoryQuery={(query) => setHistoryRequest({ query })}
+        setHistoryQuery={setHistoryQuery}
         onOpenHistoryItem={handleOpenHistoryItem}
-        onDeleted={(paths) => {
-          const deleted = new Set(paths);
-          setHistorySearch((current) => ({
-            results: current.results.filter(
-              (item) => !deleted.has(item.notePath),
-            ),
-            total: current.total - deleted.size,
-          }));
-          setHistoryRequest((current) => ({ ...current }));
-        }}
+        onDeleted={handleHistoryDeleted}
         formatDateTime={(value) =>
           formatDateTime(value, i18n.resolvedLanguage ?? "en-US")
         }
@@ -917,51 +619,6 @@ export function SettingsApp() {
         onSaveDiagnosticReport={handleSaveDiagnosticReport}
       />
     );
-
-  const syncWindowChromeState = useCallback(async () => {
-    const [maximized, fullscreen] = await Promise.all([
-      settingsWindow.isMaximized(),
-      settingsWindow.isFullscreen(),
-    ]);
-    setWindowMaximized(maximized);
-    setWindowFullscreen(fullscreen);
-  }, [settingsWindow]);
-
-  useEffect(() => {
-    let active = true;
-    void syncWindowChromeState().catch(() => {});
-    const unlisten = settingsWindow
-      .onResized(() => {
-        if (!active) return;
-        void syncWindowChromeState().catch(() => {});
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-      void unlisten.then((dispose) => dispose?.());
-    };
-  }, [settingsWindow, syncWindowChromeState]);
-
-  const handleMinimizeWindow = useCallback(() => {
-    void settingsWindow.minimize().catch((error) => {
-      logError("settings", "minimize_window_failed", error);
-    });
-  }, [settingsWindow]);
-
-  const handleToggleMaximizeWindow = useCallback(() => {
-    void settingsWindow
-      .toggleMaximize()
-      .then(() => syncWindowChromeState())
-      .catch((error) => {
-        logError("settings", "toggle_maximize_window_failed", error);
-      });
-  }, [settingsWindow, syncWindowChromeState]);
-
-  const handleCloseWindow = useCallback(() => {
-    void settingsWindow.close().catch((error) => {
-      logError("settings", "close_window_failed", error);
-    });
-  }, [settingsWindow]);
 
   return (
     <div
