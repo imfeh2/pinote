@@ -595,6 +595,17 @@ pub fn run() {
             let Some(forwarded) = cli::parse_forwarded(&argv) else {
                 return;
             };
+            if forwarded.files.is_empty() && forwarded.action.is_none() {
+                let handle = app.clone();
+                if let Err(error) = app.run_on_main_thread(move || {
+                    if let Err(error) = window::show_settings_window(&handle, None) {
+                        error!("single_instance_show_settings_failed error={error}");
+                    }
+                }) {
+                    error!("single_instance_show_settings_dispatch_failed error={error}");
+                }
+                return;
+            }
             let requests = parse_cli_open_note_requests(&forwarded.files, Some(cwd.as_str()));
             open_cli_note_windows(app, requests);
             if let Some(action) = forwarded.action {
