@@ -346,6 +346,14 @@ impl SettingsStore {
             .map(ToOwned::to_owned)
     }
 
+    pub fn string_value(&self, key: &str) -> Option<String> {
+        self.snapshot()
+            .settings
+            .get(key)
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+    }
+
     pub fn shortcut_str(&self, key: &str) -> Option<String> {
         self.snapshot()
             .settings
@@ -355,6 +363,19 @@ impl SettingsStore {
             .and_then(Value::as_str)
             .map(ToOwned::to_owned)
     }
+}
+
+pub fn patch_and_emit(
+    app: &tauri::AppHandle,
+    patch: Map<String, Value>,
+) -> Result<SettingsSnapshot, SettingsError> {
+    let snapshot = app.state::<SettingsStore>().update(patch)?;
+    app.emit("settings-updated", &snapshot)
+        .map_err(|error| SettingsError {
+            message: format!("Settings were saved, but could not be synchronized: {error}"),
+            snapshot: Some(snapshot.clone()),
+        })?;
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -367,17 +388,9 @@ pub async fn update_settings(
     app: tauri::AppHandle,
     patch: Map<String, Value>,
 ) -> Result<SettingsSnapshot, SettingsError> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let snapshot = app.state::<SettingsStore>().update(patch)?;
-        app.emit("settings-updated", &snapshot)
-            .map_err(|error| SettingsError {
-                message: format!("Settings were saved, but could not be synchronized: {error}"),
-                snapshot: Some(snapshot.clone()),
-            })?;
-        Ok(snapshot)
-    })
-    .await
-    .map_err(|error| SettingsError::from(error.to_string()))?
+    tauri::async_runtime::spawn_blocking(move || patch_and_emit(&app, patch))
+        .await
+        .map_err(|error| SettingsError::from(error.to_string()))?
 }
 
 #[cfg(test)]

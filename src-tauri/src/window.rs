@@ -453,6 +453,12 @@ pub fn show_settings_window(
             info!("show_settings_window_reuse_existing");
             platform::on_settings_window_shown(app);
             platform::focus_existing_settings_window(&window);
+            if let Some(section) = section.as_deref() {
+                let _ = window.emit(
+                    "settings-section-requested",
+                    serde_json::json!({ "section": section }),
+                );
+            }
             return Ok(());
         }
 

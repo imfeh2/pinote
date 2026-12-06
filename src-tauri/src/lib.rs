@@ -13,6 +13,7 @@ mod settings;
 mod shortcut;
 mod storage;
 mod tray;
+mod update_scheduler;
 mod window;
 mod window_state;
 
@@ -704,6 +705,7 @@ pub fn run() {
             platform::setup_app(app)?;
             shortcut::setup_shortcuts(&handle)?;
             window::open_startup_update_window(&handle);
+            update_scheduler::start(&handle);
             handle.manage(context_menu::ContextMenuTarget::default());
             if let Err(error) = context_menu::create_context_menu_window(&handle) {
                 error!("context_menu_window_failed error={error}");
