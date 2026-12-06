@@ -92,3 +92,51 @@ test("maps punctuation codes, ignores unresolved Dead keys, and formats macOS mo
     "Meta+Alt+Ctrl+K",
   );
 });
+
+test("supports Space and plus keys in recording, matching, and macOS display", () => {
+  expect(
+    eventToShortcut({
+      key: " ",
+      code: "Space",
+      ctrlKey: true,
+      altKey: false,
+      shiftKey: false,
+      metaKey: false,
+    }),
+  ).toBe("Ctrl+Space");
+
+  expect(
+    shortcutMatchesEvent("Ctrl+Space", {
+      key: " ",
+      ctrlKey: true,
+      altKey: false,
+      shiftKey: false,
+      metaKey: false,
+    }),
+  ).toBe(true);
+
+  expect(
+    eventToShortcut({
+      key: "+",
+      code: "NumpadAdd",
+      ctrlKey: true,
+      altKey: false,
+      shiftKey: false,
+      metaKey: false,
+    }),
+  ).toBe("Ctrl++");
+
+  expect(
+    shortcutMatchesEvent("Ctrl++", {
+      key: "+",
+      code: "NumpadAdd",
+      ctrlKey: true,
+      altKey: false,
+      shiftKey: false,
+      metaKey: false,
+    }),
+  ).toBe(true);
+
+  expect(formatShortcutForDisplay("Ctrl+Space", true)).toBe("⌃␣");
+  expect(formatShortcutForDisplay("Ctrl++", true)).toBe("⌃+");
+});

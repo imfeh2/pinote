@@ -49,6 +49,8 @@ export interface ShortcutLikeEvent {
 }
 
 const codePunctuationMap: Record<string, string> = {
+  Space: "Space",
+  NumpadAdd: "+",
   Minus: "-",
   Equal: "=",
   BracketLeft: "[",
@@ -70,6 +72,7 @@ function keyFromCode(code: string | undefined): string | null {
 }
 
 function normalizeToken(token: string): string | null {
+  if (token === " ") return "Space";
   const lowered = token.trim().toLowerCase();
   if (!lowered) return null;
   if (modifierMap[lowered]) return modifierMap[lowered];
@@ -84,6 +87,22 @@ function normalizeToken(token: string): string | null {
   return token.length === 1 ? token.toUpperCase() : token;
 }
 
+function splitShortcutTokens(shortcut: string): string[] {
+  const trimmed = shortcut.trim();
+  if (!trimmed) return [];
+  if (trimmed === "+") return ["+"];
+  const rawParts = trimmed.split("+").map((part) => part.trim());
+  const endsWithPlusKey =
+    rawParts.length >= 3 &&
+    rawParts[rawParts.length - 1] === "" &&
+    rawParts[rawParts.length - 2] === "";
+  const tokens = rawParts.filter(Boolean);
+  if (endsWithPlusKey && tokens.length > 0) {
+    tokens.push("+");
+  }
+  return tokens;
+}
+
 function isModifier(value: string) {
   return (
     value === "Ctrl" || value === "Alt" || value === "Shift" || value === "Meta"
@@ -91,10 +110,7 @@ function isModifier(value: string) {
 }
 
 export function normalizeShortcut(shortcut: string): string | null {
-  const tokens = shortcut
-    .split("+")
-    .map((token) => token.trim())
-    .filter(Boolean);
+  const tokens = splitShortcutTokens(shortcut);
 
   if (tokens.length === 0) return null;
 
@@ -161,8 +177,7 @@ export function formatShortcutForDisplay(
   isMacos: boolean,
 ): string {
   if (!isMacos) return shortcut;
-  return shortcut
-    .split("+")
+  return splitShortcutTokens(shortcut)
     .map(
       (part) =>
         macosModifierDisplayMap[part] ?? macosKeyDisplayMap[part] ?? part,
