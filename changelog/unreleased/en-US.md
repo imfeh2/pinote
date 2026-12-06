@@ -2,5 +2,9 @@
 - Added a custom title bar for the settings window adapted to macOS, Windows, and Linux.
 - Improved text selection highlight contrast in both light and dark themes, and disabled Tab focus navigation in the note context menu.
 - Creating a new note while a note window is focused now inherits its always-on-top state and opacity.
+- Relaunching the app while it is already running now opens and focuses the settings window.
+- Improved note persistence and update restarts with atomic file writes and automatic saving of pending edits before restarting for an update.
+- Optimized window bounds saving during dragging and resizing to avoid excessive disk writes while preserving the final position.
+- Improved shortcut recording and global registration to support `Space`, `+`, and `Command` / `Win` combinations, ignore IME composition and plain `Tab` focus navigation, and keep registration status badges in sync.
 - Adapted the macOS experience across text selection, right-click dragging and context menu placement, Option shortcuts and native key symbols, trackpad wheel and multi-display window bounds, active blurred glass with matching rounded corners and card options, localized menu bar, Dock visibility and icon padding, IME handling, and Command+Q quit, Dock reopen, and file open events.
-- Fixed external change watching failing for notes inside hidden directories on macOS and Linux.
+- Fixed settings scrollbar hover transparency, history preview popover clipping, collapsed context menu width when all actions are hidden, background note shortcuts firing while dialogs are open, and external change watching for notes in hidden directories on macOS and Linux.
