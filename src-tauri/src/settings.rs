@@ -319,6 +319,42 @@ impl SettingsStore {
         current.revision += 1;
         Ok(current.clone())
     }
+
+    pub fn language(&self) -> Option<String> {
+        self.snapshot()
+            .settings
+            .get("language")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+    }
+
+    pub fn hide_note_windows_from_taskbar(&self, default_value: bool) -> bool {
+        self.snapshot()
+            .settings
+            .get("hideNoteWindowsFromTaskbar")
+            .and_then(Value::as_bool)
+            .unwrap_or(default_value)
+    }
+
+    pub fn new_note_directory(&self) -> Option<String> {
+        self.snapshot()
+            .settings
+            .get("newNoteDirectory")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+    }
+
+    pub fn shortcut_str(&self, key: &str) -> Option<String> {
+        self.snapshot()
+            .settings
+            .get("shortcuts")
+            .and_then(Value::as_object)
+            .and_then(|shortcuts| shortcuts.get(key))
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+    }
 }
 
 #[tauri::command]

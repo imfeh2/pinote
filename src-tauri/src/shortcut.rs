@@ -42,22 +42,6 @@ struct LoadedShortcuts {
     toggle_visible_windows: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredSettings {
-    shortcuts: Option<StoredShortcuts>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredShortcuts {
-    new_note: Option<String>,
-    restore_window: Option<String>,
-    show_all_hidden_windows: Option<String>,
-    toggle_window: Option<String>,
-    toggle_visible_windows: Option<String>,
-}
-
 pub fn setup_shortcuts(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let shortcuts = load_shortcuts(app);
     let snapshot = register_shortcuts(
@@ -246,32 +230,19 @@ fn register_shortcuts(
 }
 
 fn load_shortcuts(app: &tauri::AppHandle) -> LoadedShortcuts {
-    let settings: StoredSettings = serde_json::from_value(serde_json::Value::Object(
-        app.state::<crate::settings::SettingsStore>()
-            .snapshot()
-            .settings,
-    ))
-    .expect("Invalid shortcut settings");
-    let shortcuts = settings.shortcuts;
-    let new_note = shortcuts
-        .as_ref()
-        .and_then(|stored| stored.new_note.clone())
+    let store = app.state::<crate::settings::SettingsStore>();
+    let new_note = store
+        .shortcut_str("newNote")
         .unwrap_or_else(|| DEFAULT_NEW_NOTE_SHORTCUT.to_string());
-    let restore_window = shortcuts
-        .as_ref()
-        .and_then(|stored| {
-            stored
-                .restore_window
-                .clone()
-                .or(stored.toggle_window.clone())
-        })
+    let restore_window = store
+        .shortcut_str("restoreWindow")
+        .or_else(|| store.shortcut_str("toggleWindow"))
         .unwrap_or_else(|| DEFAULT_RESTORE_WINDOW_SHORTCUT.to_string());
-    let show_all_hidden_windows = shortcuts
-        .as_ref()
-        .and_then(|stored| stored.show_all_hidden_windows.clone())
+    let show_all_hidden_windows = store
+        .shortcut_str("showAllHiddenWindows")
         .unwrap_or_else(|| DEFAULT_SHOW_ALL_HIDDEN_WINDOWS_SHORTCUT.to_string());
-    let toggle_visible_windows = shortcuts
-        .and_then(|stored| stored.toggle_visible_windows)
+    let toggle_visible_windows = store
+        .shortcut_str("toggleVisibleWindows")
         .unwrap_or_else(|| DEFAULT_TOGGLE_VISIBLE_WINDOWS_SHORTCUT.to_string());
     LoadedShortcuts {
         new_note,

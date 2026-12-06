@@ -1,6 +1,7 @@
 mod cli;
 mod context_menu;
 mod data_export;
+mod diagnostics;
 mod document;
 mod fonts;
 mod legacy_markdown;
@@ -19,15 +20,11 @@ use log::{Level, LevelFilter, error, info};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
-    fs::File,
-    io::Write,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, WebviewWindow};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 use uuid::Uuid;
-use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 const NOTE_WINDOW_WIDTH: f64 = 400.0;
 const NOTE_WINDOW_HEIGHT: f64 = 500.0;
@@ -37,28 +34,13 @@ const NOTE_WINDOW_MIN_WIDTH: f64 = 1.0;
 const NOTE_WINDOW_MIN_HEIGHT: f64 = 1.0;
 const DEFAULT_NOTE_DIRECTORY_NAME: &str = "notes";
 const DEFAULT_HIDE_NOTE_WINDOWS_FROM_TASKBAR: bool = true;
-const LOGS_DIRECTORY_NAME: &str = "logs";
+pub(crate) const LOGS_DIRECTORY_NAME: &str = "logs";
 const LOG_FILE_NAME: &str = "pinote";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CliOpenNoteRequest {
     note_path: String,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DiagnosticReportExport {
-    destination_path: String,
-    log_file_count: usize,
-}
-
-#[derive(Debug, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-struct StoredSettings {
-    language: Option<String>,
-    hide_note_windows_from_taskbar: Option<bool>,
-    new_note_directory: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -261,180 +243,14 @@ fn level_allowed_for_filter(level: Level, minimum: LevelFilter) -> bool {
     }
 }
 
-fn collect_system_environment(app: &tauri::AppHandle) -> serde_json::Value {
-    let monitors = app
-        .available_monitors()
-        .map(|monitors| {
-            monitors
-                .iter()
-                .map(|monitor| {
-                    serde_json::json!({
-                        "name": monitor.name(),
-                        "position": [monitor.position().x, monitor.position().y],
-                        "size": [monitor.size().width, monitor.size().height],
-                        "scaleFactor": monitor.scale_factor(),
-                    })
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    let primary_monitor = app.primary_monitor().ok().flatten().map(|monitor| {
-        serde_json::json!({
-            "name": monitor.name(),
-            "position": [monitor.position().x, monitor.position().y],
-            "size": [monitor.size().width, monitor.size().height],
-            "scaleFactor": monitor.scale_factor(),
-        })
-    });
-    serde_json::json!({
-        "osVersion": tauri_plugin_os::version().to_string(),
-        "webview2Version": tauri::webview_version().unwrap_or_else(|_| String::from("unknown")),
-        "monitors": monitors,
-        "primaryMonitor": primary_monitor,
-    })
-}
-
-fn current_unix_timestamp_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or_default()
-}
-
-fn list_diagnostic_log_files(logs_dir: &Path) -> Result<Vec<PathBuf>, String> {
-    if !logs_dir.exists() {
-        return Ok(Vec::new());
-    }
-    let mut log_files = Vec::new();
-    let entries = std::fs::read_dir(logs_dir)
-        .map_err(|error| format!("Could not read diagnostic files: {error}"))?;
-    for entry in entries {
-        let entry = entry.map_err(|error| format!("Could not read diagnostic file: {error}"))?;
-        let file_type = entry
-            .file_type()
-            .map_err(|error| format!("Could not inspect diagnostic file: {error}"))?;
-        if file_type.is_file() {
-            log_files.push(entry.path());
-        }
-    }
-    log_files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
-    Ok(log_files)
-}
-
-fn zip_file_name(path: &Path) -> Option<String> {
-    path.file_name()
-        .map(|file_name| format!("logs/{}", file_name.to_string_lossy()))
-}
-
-fn add_bytes_to_diagnostic_zip(
-    zip: &mut ZipWriter<File>,
-    entry_name: &str,
-    bytes: &[u8],
-    options: SimpleFileOptions,
-) -> Result<(), String> {
-    zip.start_file(entry_name, options)
-        .map_err(|error| format!("Could not write diagnostic report entry: {error}"))?;
-    zip.write_all(bytes)
-        .map_err(|error| format!("Could not write diagnostic report entry: {error}"))
-}
-
-fn add_file_to_diagnostic_zip(
-    zip: &mut ZipWriter<File>,
-    source_path: &Path,
-    entry_name: &str,
-    options: SimpleFileOptions,
-) -> Result<(), String> {
-    zip.start_file(entry_name, options)
-        .map_err(|error| format!("Could not write diagnostic report entry: {error}"))?;
-    let mut source = File::open(source_path)
-        .map_err(|error| format!("Could not read diagnostic file: {error}"))?;
-    std::io::copy(&mut source, zip)
-        .map_err(|error| format!("Could not write diagnostic file: {error}"))?;
-    Ok(())
-}
-
-fn export_diagnostic_report_to_path(
-    app: &tauri::AppHandle,
-    destination_path: &Path,
-) -> Result<DiagnosticReportExport, String> {
-    if destination_path.as_os_str().is_empty() {
-        return Err(String::from("Choose where to save the report."));
-    }
-    if let Some(parent) = destination_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not prepare the report location: {error}"))?;
-    }
-    let logs_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("Could not locate diagnostic files: {error}"))?
-        .join(LOGS_DIRECTORY_NAME);
-    let log_files = list_diagnostic_log_files(&logs_dir)?;
-    let destination = File::create(destination_path)
-        .map_err(|error| format!("Could not create diagnostic report: {error}"))?;
-    let mut zip = ZipWriter::new(destination);
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    let system_environment = collect_system_environment(app);
-    let metadata = serde_json::json!({
-        "schemaVersion": 2,
-        "appName": "Pinote",
-        "appVersion": app.package_info().version.to_string(),
-        "platform": std::env::consts::OS,
-        "arch": std::env::consts::ARCH,
-        "osVersion": system_environment["osVersion"],
-        "webview2Version": system_environment["webview2Version"],
-        "monitors": system_environment["monitors"],
-        "primaryMonitor": system_environment["primaryMonitor"],
-        "generatedAtUnixSeconds": current_unix_timestamp_seconds(),
-        "logFileCount": log_files.len(),
-    });
-    let metadata_bytes = serde_json::to_vec_pretty(&metadata)
-        .map_err(|error| format!("Could not prepare diagnostic metadata: {error}"))?;
-    add_bytes_to_diagnostic_zip(&mut zip, "metadata.json", &metadata_bytes, options)?;
-    if log_files.is_empty() {
-        add_bytes_to_diagnostic_zip(
-            &mut zip,
-            "logs/README.txt",
-            b"No log files were found.\n",
-            options,
-        )?;
-    } else {
-        for log_file in &log_files {
-            if let Some(entry_name) = zip_file_name(log_file) {
-                add_file_to_diagnostic_zip(&mut zip, log_file, &entry_name, options)?;
-            }
-        }
-    }
-    zip.finish()
-        .map_err(|error| format!("Could not finish diagnostic report: {error}"))?;
-    Ok(DiagnosticReportExport {
-        destination_path: destination_path.to_string_lossy().into_owned(),
-        log_file_count: log_files.len(),
-    })
-}
-
-fn load_stored_settings(app: &tauri::AppHandle) -> StoredSettings {
-    serde_json::from_value(serde_json::Value::Object(
-        app.state::<settings::SettingsStore>().snapshot().settings,
-    ))
-    .expect("Invalid native settings")
-}
-
 fn load_hide_note_windows_from_taskbar(app: &tauri::AppHandle) -> bool {
-    load_stored_settings(app)
-        .hide_note_windows_from_taskbar
-        .unwrap_or(DEFAULT_HIDE_NOTE_WINDOWS_FROM_TASKBAR)
+    app.state::<settings::SettingsStore>()
+        .hide_note_windows_from_taskbar(DEFAULT_HIDE_NOTE_WINDOWS_FROM_TASKBAR)
 }
 
 fn resolve_managed_notes_directory(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let settings = load_stored_settings(app);
-    if let Some(custom) = settings.new_note_directory {
-        let trimmed = custom.trim();
-        if !trimmed.is_empty() {
-            return Some(PathBuf::from(trimmed));
-        }
+    if let Some(custom) = app.state::<settings::SettingsStore>().new_note_directory() {
+        return Some(PathBuf::from(custom));
     }
     app.path()
         .app_data_dir()
@@ -741,14 +557,6 @@ fn get_runtime_platform() -> &'static str {
 }
 
 #[tauri::command]
-async fn export_diagnostic_report(
-    app: tauri::AppHandle,
-    destination_path: String,
-) -> Result<DiagnosticReportExport, String> {
-    export_diagnostic_report_to_path(&app, Path::new(destination_path.trim()))
-}
-
-#[tauri::command]
 async fn set_global_shortcuts(
     app: tauri::AppHandle,
     shortcuts: shortcut::GlobalShortcutConfig,
@@ -821,7 +629,7 @@ pub fn run() {
             cancel_update_exit,
             bring_note_windows_back_on_screen,
             get_runtime_platform,
-            export_diagnostic_report,
+            diagnostics::export_diagnostic_report,
             data_export::export_app_data,
             legacy_markdown::get_legacy_note_count,
             legacy_markdown::convert_legacy_notes,
@@ -874,10 +682,10 @@ pub fn run() {
             if let Err(error) = legacy_markdown::prepare(&handle) {
                 error!("legacy_markdown_prepare_failed error={error}");
             }
-            let system_environment = collect_system_environment(&handle);
+            let system_environment = diagnostics::collect_system_environment(&handle);
             info!("system_environment {}", system_environment);
-            let stored_settings = load_stored_settings(&handle);
-            let language = locale::parse_stored_preference(stored_settings.language.as_deref());
+            let stored_language = handle.state::<settings::SettingsStore>().language();
+            let language = locale::parse_stored_preference(stored_language.as_deref());
             let native_locale = locale::resolve_preference(language);
             handle.manage(locale::NativeLocaleState::new(native_locale));
             tray::setup_tray(&handle)?;
