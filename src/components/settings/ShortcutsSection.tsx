@@ -157,7 +157,7 @@ export function ShortcutsSection({
                     globalShortcutRegistration[
                       item.key as GlobalShortcutKey
                     ] === true
-                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 [[data-theme=dark]_&]:text-emerald-400"
                       : globalShortcutRegistration[
                             item.key as GlobalShortcutKey
                           ] === false

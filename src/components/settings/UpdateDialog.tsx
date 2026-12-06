@@ -93,7 +93,7 @@ export function UpdateDialog({
               } as CSSProperties
             }
           >
-            <MarkdownPreview markdown={notes} />
+            <MarkdownPreview key={notes} markdown={notes} />
           </div>
         ) : null}
 

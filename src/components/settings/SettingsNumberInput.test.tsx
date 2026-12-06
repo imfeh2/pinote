@@ -142,3 +142,44 @@ test("optional min and max only clamp the provided bounds", async () => {
     container.remove();
   }
 });
+
+test("pressing Enter while focused commits only once", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const update = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <SettingsNumberInput
+          value={15}
+          min={1}
+          step={1}
+          label="Font size"
+          onValueChange={update}
+        />,
+      ),
+    );
+    const input = container.querySelector("input");
+    if (!input) throw new Error("Missing number input");
+    await act(async () => {
+      input.focus();
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      if (!setter) throw new Error("Missing native input setter");
+      setter.call(input, "20");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(20);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

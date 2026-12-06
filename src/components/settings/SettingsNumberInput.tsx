@@ -28,6 +28,7 @@ export function SettingsNumberInput({
   const draftRef = useRef(draft);
   const savedValue = useRef(value);
   const pending = useRef<symbol | null>(null);
+  const skipNextBlur = useRef(false);
 
   const updateDraft = (text: string) => {
     draftRef.current = text;
@@ -99,14 +100,23 @@ export function SettingsNumberInput({
             aria-label={label}
             value={draft}
             onChange={(event) => updateDraft(event.target.value)}
-            onBlur={commitDraft}
+            onBlur={() => {
+              if (skipNextBlur.current) {
+                skipNextBlur.current = false;
+                return;
+              }
+              commitDraft();
+            }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) {
                 return;
               }
               if (event.key === "Enter") {
                 commitDraft();
-                event.currentTarget.blur();
+                if (document.activeElement === event.currentTarget) {
+                  skipNextBlur.current = true;
+                  event.currentTarget.blur();
+                }
               } else if (event.key === "ArrowUp") {
                 event.preventDefault();
                 increment(1);
