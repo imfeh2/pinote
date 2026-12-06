@@ -41,6 +41,7 @@ pub fn init() -> TauriPlugin<tauri::Wry> {
                             true
                         });
                         if !note && !visible {
+                            pending.store(false, Ordering::Relaxed);
                             if let Err(error) = window.destroy() {
                                 log::error!("renderer_recovery_failed window={label:?} error={error}");
                             }

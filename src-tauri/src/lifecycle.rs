@@ -15,6 +15,9 @@ enum ExitState {
         pending: HashSet<String>,
         failed: bool,
     },
+    UpdateReady {
+        attempt: String,
+    },
     Confirmed {
         attempt: String,
         code: i32,
@@ -58,6 +61,24 @@ impl ApplicationLifecycle {
 
     pub fn confirmed(&self, code: Option<i32>) -> bool {
         matches!(*self.state.borrow(), ExitState::Confirmed { code: expected, .. } if code == Some(expected))
+    }
+
+    pub fn confirm_update_exit(&self, code: Option<i32>) -> bool {
+        self.state.send_if_modified(|state| {
+            let ExitState::UpdateReady { attempt } = state else {
+                return false;
+            };
+            let attempt = std::mem::take(attempt);
+            *state = ExitState::Confirmed {
+                attempt,
+                code: code.unwrap_or(0),
+            };
+            true
+        })
+    }
+
+    fn mark_update_ready(&self, attempt: String) {
+        self.state.send_replace(ExitState::UpdateReady { attempt });
     }
 
     fn saving(&self, attempt: String, labels: Vec<String>) {
@@ -123,14 +144,23 @@ impl ApplicationLifecycle {
 
     pub async fn wait_finished(&self, attempt: &str) -> bool {
         let mut receiver = self.state.subscribe();
-        let state = receiver.wait_for(|state| !matches!(state, ExitState::Saving { attempt: current, .. } if current == attempt))
-            .await.expect("Exit state sender disappeared");
+        let state = receiver
+            .wait_for(|state| {
+                !matches!(
+                    state,
+                    ExitState::Saving { attempt: current, .. }
+                        | ExitState::UpdateReady { attempt: current }
+                        if current == attempt
+                )
+            })
+            .await
+            .expect("Exit state sender disappeared");
         matches!(&*state, ExitState::Confirmed { attempt: current, .. } if current == attempt)
     }
 
     fn cancel(&self) -> Option<String> {
         match self.state.send_replace(ExitState::Running) {
-            ExitState::Saving { attempt, .. } => Some(attempt),
+            ExitState::Saving { attempt, .. } | ExitState::UpdateReady { attempt } => Some(attempt),
             _ => None,
         }
     }
@@ -181,7 +211,10 @@ pub async fn prepare_update_exit(app: &tauri::AppHandle) -> Result<(), String> {
     }
     .await;
     match preparation {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            service.lifecycle.mark_update_ready(attempt);
+            Ok(())
+        }
         Err(error) => {
             cancel_exit(app);
             log::error!("update_exit_cancelled error={error}");
@@ -281,6 +314,29 @@ mod tests {
             assert!(lifecycle.wait_finished("second").await);
             assert!(!lifecycle.wait_finished("first").await);
             assert!(lifecycle.confirmed(Some(0)));
+        });
+    }
+
+    #[test]
+    fn update_ready_allows_restart_confirmation_and_supports_cancel() {
+        tauri::async_runtime::block_on(async {
+            let lifecycle = ApplicationLifecycle::default();
+            assert!(lifecycle.begin());
+            lifecycle.saving("update-1".into(), vec!["note".into()]);
+            assert!(lifecycle.acknowledge("note", Some("update-1"), true));
+            assert!(lifecycle.wait_ready("update-1").await.is_ok());
+            lifecycle.mark_update_ready("update-1".into());
+            assert_eq!(lifecycle.cancel().as_deref(), Some("update-1"));
+            assert!(!lifecycle.wait_finished("update-1").await);
+            assert!(lifecycle.ensure_running().is_ok());
+
+            assert!(lifecycle.begin());
+            lifecycle.saving("update-2".into(), Vec::new());
+            assert!(lifecycle.wait_ready("update-2").await.is_ok());
+            lifecycle.mark_update_ready("update-2".into());
+            assert!(lifecycle.confirm_update_exit(Some(42)));
+            assert!(lifecycle.confirmed(Some(42)));
+            assert!(lifecycle.wait_finished("update-2").await);
         });
     }
 

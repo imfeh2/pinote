@@ -123,9 +123,15 @@ pub fn open_context_menu(
     let target = app
         .get_webview_window(&request.target_window_label)
         .ok_or_else(|| format!("note window {:?} not found", request.target_window_label))?;
-    let menu = app
-        .get_webview_window(CONTEXT_MENU_WINDOW_LABEL)
-        .ok_or("context menu window not found")?;
+    let menu = match app.get_webview_window(CONTEXT_MENU_WINDOW_LABEL) {
+        Some(window) => window,
+        None => {
+            create_context_menu_window(&app)
+                .map_err(|error| format!("failed to recreate context menu window: {error}"))?;
+            app.get_webview_window(CONTEXT_MENU_WINDOW_LABEL)
+                .ok_or("context menu window not found")?
+        }
+    };
     let fail = |error: tauri::Error| format!("failed to open context menu: {error}");
     let maximized = target.is_maximized().map_err(fail)?;
     let always_on_top = target.is_always_on_top().map_err(fail)?;

@@ -714,7 +714,7 @@ pub fn run() {
                     Ok(count) => count,
                     Err(error) => {
                         error!("startup_restore_failed error={error}");
-                        return;
+                        0
                     }
                 };
                 let startup_cwd = std::env::current_dir()
@@ -741,11 +741,8 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| match &event {
             tauri::RunEvent::ExitRequested { api, code, .. } => {
-                if app
-                    .state::<document::DocumentService>()
-                    .lifecycle
-                    .confirmed(*code)
-                {
+                let lifecycle = &app.state::<document::DocumentService>().lifecycle;
+                if lifecycle.confirmed(*code) || lifecycle.confirm_update_exit(*code) {
                     return;
                 }
                 api.prevent_exit();
