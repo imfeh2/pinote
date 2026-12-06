@@ -13,7 +13,7 @@ use crate::{
     NEW_NOTE_WINDOW_HEIGHT, NEW_NOTE_WINDOW_WIDTH, NOTE_WINDOW_HEIGHT, NOTE_WINDOW_MIN_HEIGHT,
     NOTE_WINDOW_MIN_WIDTH, NOTE_WINDOW_WIDTH, OpenNoteWindowOptions, build_note_window_url,
     capture_note_window_state, clamp_note_opacity, clamp_note_scroll_top,
-    load_hide_note_windows_from_taskbar, shake_existing_window,
+    load_hide_note_windows_from_taskbar,
 };
 
 const NOTE_WINDOW_PREFIX: &str = "note-";
@@ -216,30 +216,38 @@ fn visible_note_window_labels(app: &tauri::AppHandle) -> Vec<String> {
     labels
 }
 
-fn shake_visible_note_windows_simultaneously(app: &tauri::AppHandle) {
-    let labels = visible_note_window_labels(app);
-    let mut windows = Vec::new();
-    for label in labels {
-        let Some(window) = app.get_webview_window(&label) else {
-            continue;
-        };
-        let Ok((base_x, base_y)) = platform::window_coordinate_position(&window) else {
-            continue;
-        };
-        let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
-        windows.push((window, base_x, base_y, scale));
-    }
-    if windows.is_empty() {
+fn shake_windows(windows: Vec<WebviewWindow>) {
+    let targets: Vec<_> = windows
+        .into_iter()
+        .filter_map(|window| {
+            let (base_x, base_y) = platform::window_coordinate_position(&window).ok()?;
+            let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+            Some((window, base_x, base_y, scale))
+        })
+        .collect();
+    if targets.is_empty() {
         return;
     }
     tauri::async_runtime::spawn(async move {
         for offset in EXISTING_WINDOW_SHAKE_OFFSETS {
-            for (window, base_x, base_y, scale) in &windows {
+            for (window, base_x, base_y, scale) in &targets {
                 platform::apply_window_shake_offset(window, *base_x, *base_y, offset, *scale);
             }
             tokio::time::sleep(Duration::from_millis(EXISTING_WINDOW_SHAKE_DELAY_MS)).await;
         }
     });
+}
+
+fn shake_window(window: &WebviewWindow) {
+    shake_windows(vec![window.clone()]);
+}
+
+fn shake_visible_note_windows_simultaneously(app: &tauri::AppHandle) {
+    let windows = visible_note_window_labels(app)
+        .into_iter()
+        .filter_map(|label| app.get_webview_window(&label))
+        .collect();
+    shake_windows(windows);
 }
 
 fn bring_visible_note_windows_to_front(app: &tauri::AppHandle) {
@@ -468,6 +476,9 @@ pub fn show_settings_window(
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 info!("settings_window_hide");
+                if window_clone.is_fullscreen().unwrap_or(false) {
+                    let _ = window_clone.set_fullscreen(false);
+                }
                 let _ = window_clone.hide();
                 platform::on_settings_window_hidden(&app_clone);
             }
@@ -578,7 +589,7 @@ pub fn build_note_window(
                         existing
                             .set_focus()
                             .map_err(|error| format!("Failed to focus existing window: {error}"))?;
-                        shake_existing_window(&existing);
+                        shake_window(&existing);
                     }
                 }
             }

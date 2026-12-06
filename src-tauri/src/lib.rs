@@ -22,7 +22,7 @@ use std::{
     fs::File,
     io::Write,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, WebviewWindow};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
@@ -35,8 +35,6 @@ const NEW_NOTE_WINDOW_WIDTH: f64 = 360.0;
 const NEW_NOTE_WINDOW_HEIGHT: f64 = 440.0;
 const NOTE_WINDOW_MIN_WIDTH: f64 = 1.0;
 const NOTE_WINDOW_MIN_HEIGHT: f64 = 1.0;
-const EXISTING_WINDOW_SHAKE_OFFSETS: [i32; 8] = [0, 14, -12, 10, -8, 6, -4, 0];
-const EXISTING_WINDOW_SHAKE_DELAY_MS: u64 = 14;
 const DEFAULT_NOTE_DIRECTORY_NAME: &str = "notes";
 const DEFAULT_HIDE_NOTE_WINDOWS_FROM_TASKBAR: bool = true;
 const LOGS_DIRECTORY_NAME: &str = "logs";
@@ -497,20 +495,6 @@ async fn open_cli_requests(app: &tauri::AppHandle, requests: Vec<CliOpenNoteRequ
         }
     }
     window::bring_note_windows_back_on_screen(app);
-}
-
-fn shake_existing_window(window: &WebviewWindow) {
-    let Ok((base_x, base_y)) = platform::window_coordinate_position(window) else {
-        return;
-    };
-    let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
-    let window = window.clone();
-    tauri::async_runtime::spawn(async move {
-        for offset in EXISTING_WINDOW_SHAKE_OFFSETS {
-            platform::apply_window_shake_offset(&window, base_x, base_y, offset, scale);
-            tokio::time::sleep(Duration::from_millis(EXISTING_WINDOW_SHAKE_DELAY_MS)).await;
-        }
-    });
 }
 
 fn open_cli_note_windows(app: &tauri::AppHandle, requests: Vec<CliOpenNoteRequest>) {
