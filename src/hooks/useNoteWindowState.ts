@@ -22,6 +22,8 @@ interface UseNoteWindowStateOptions {
   noteScrollTopRef: MutableRefObject<number>;
 }
 
+const BOUNDS_PERSIST_DEBOUNCE_MS = 200;
+
 export function useNoteWindowState({
   appWindow,
   document,
@@ -33,8 +35,16 @@ export function useNoteWindowState({
   const [initialEditorScrollTop, setInitialEditorScrollTop] =
     useState(initialScrollTop);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const boundsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const forceHidden = useRef(false);
   const hiding = useRef(false);
+
+  const clearBoundsTimer = useCallback(() => {
+    if (boundsTimer.current) {
+      clearTimeout(boundsTimer.current);
+      boundsTimer.current = null;
+    }
+  }, []);
 
   const persistWindowState = useCallback(
     async (
@@ -49,6 +59,7 @@ export function useNoteWindowState({
         !["loading", "ready", "quitting"].includes(document.getSnapshot().phase)
       )
         return false;
+      clearBoundsTimer();
       const nextVisibility =
         visibility ?? (forceHidden.current ? "hidden" : undefined);
       if (nextVisibility === "visible") forceHidden.current = false;
@@ -74,8 +85,28 @@ export function useNoteWindowState({
         return false;
       }
     },
-    [appWindow, document, noteOpacityRef, noteReadOnlyRef, noteScrollTopRef],
+    [
+      appWindow,
+      clearBoundsTimer,
+      document,
+      noteOpacityRef,
+      noteReadOnlyRef,
+      noteScrollTopRef,
+    ],
   );
+
+  const scheduleBoundsPersist = useCallback(() => {
+    clearBoundsTimer();
+    if (
+      globalThis.document?.documentElement.dataset.windowDragging === "true"
+    ) {
+      return;
+    }
+    boundsTimer.current = setTimeout(() => {
+      boundsTimer.current = null;
+      void persistWindowState();
+    }, BOUNDS_PERSIST_DEBOUNCE_MS);
+  }, [clearBoundsTimer, persistWindowState]);
 
   const handleScrollTopChange = useCallback(
     (scrollTop: number) => {
@@ -129,10 +160,10 @@ export function useNoteWindowState({
     const handlers: Array<() => void> = [];
     for (const registration of [
       appWindow.onMoved(() => {
-        void persistWindowState();
+        scheduleBoundsPersist();
       }),
       appWindow.onResized(() => {
-        void persistWindowState();
+        scheduleBoundsPersist();
       }),
       appWindow.onFocusChanged(({ payload }) => {
         if (payload && !hiding.current)
@@ -160,8 +191,15 @@ export function useNoteWindowState({
       disposed = true;
       for (const unlisten of handlers) unlisten();
       if (scrollTimer.current) clearTimeout(scrollTimer.current);
+      clearBoundsTimer();
     };
-  }, [appWindow, document, persistWindowState]);
+  }, [
+    appWindow,
+    clearBoundsTimer,
+    document,
+    persistWindowState,
+    scheduleBoundsPersist,
+  ]);
 
   return {
     hideWindow,

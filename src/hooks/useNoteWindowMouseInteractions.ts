@@ -196,6 +196,7 @@ export function useNoteWindowMouseInteractions(
   const middleDragPendingPosition = useRef<DragPosition | null>(null);
   const middleDragLastPosition = useRef<DragPosition | null>(null);
   const middleDragPositionInFlight = useRef(false);
+  const persistAfterMiddleDrag = useRef(false);
   const suppressNextContextMenu = useRef(false);
   const suppressEditorScrollUntilRef = useRef(0);
   const suppressEditorScrollTopRef = useRef(0);
@@ -219,6 +220,7 @@ export function useNoteWindowMouseInteractions(
     if (!interactionBlocked) return;
     middleDragState.current = null;
     middleDragPendingPosition.current = null;
+    persistAfterMiddleDrag.current = false;
     hideWindowDragCursor();
     closeContextMenu();
   }, [closeContextMenu, interactionBlocked]);
@@ -255,8 +257,12 @@ export function useNoteWindowMouseInteractions(
       }
     } finally {
       middleDragPositionInFlight.current = false;
+      if (persistAfterMiddleDrag.current && !middleDragState.current) {
+        persistAfterMiddleDrag.current = false;
+        void persistWindowState();
+      }
     }
-  }, [appWindow, windowLabel]);
+  }, [appWindow, persistWindowState, windowLabel]);
 
   const scheduleMiddleDragPosition = useCallback(() => {
     void applyMiddleDragPosition();
@@ -351,6 +357,7 @@ export function useNoteWindowMouseInteractions(
       middleDragState.current = nextState;
       middleDragPendingPosition.current = null;
       middleDragLastPosition.current = null;
+      persistAfterMiddleDrag.current = false;
       logInfo("note-window", "mouse_drag_down", {
         windowId: windowLabel,
         button: event.button,
@@ -504,6 +511,13 @@ export function useNoteWindowMouseInteractions(
             : null,
         maxSetPositionMs: Math.round(state.maxSetPositionMs * 10) / 10,
       });
+      if (state.allowMove && state.moved) {
+        if (positionInFlight) {
+          persistAfterMiddleDrag.current = true;
+        } else {
+          void persistWindowState();
+        }
+      }
       if (state.allowMove && state.button === 2) {
         suppressContextMenuOnce();
         if (fromMouseUp && !state.moved) {
@@ -558,6 +572,7 @@ export function useNoteWindowMouseInteractions(
     notePath,
     noteOpacityRef,
     noteReadOnlyRef,
+    persistWindowState,
     queueMiddleDragPosition,
     suppressContextMenuOnce,
     toggleAlwaysOnTop,
