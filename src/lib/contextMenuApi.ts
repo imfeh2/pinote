@@ -58,6 +58,12 @@ export async function showNoteContextMenu() {
   await invoke("show_context_menu");
 }
 
+export async function takePendingNoteContextMenuSync(): Promise<NoteContextMenuContext | null> {
+  return invoke<NoteContextMenuContext | null>(
+    "take_pending_context_menu_sync",
+  );
+}
+
 export async function listenNoteContextMenuAction(
   handler: (action: NoteContextMenuAction) => void,
 ): Promise<UnlistenFn> {

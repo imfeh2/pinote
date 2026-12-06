@@ -22,6 +22,7 @@ import {
   type NoteContextMenuAction,
   type NoteContextMenuContext,
   showNoteContextMenu,
+  takePendingNoteContextMenuSync,
 } from "@/lib/contextMenuApi";
 import { logError } from "@/lib/logger";
 import { cn } from "@/lib/utils";
@@ -139,7 +140,8 @@ function ContextMenuApp() {
   }, [closeMenu, menuWindow, menuWindowLabel]);
 
   useEffect(() => {
-    const syncSubscription = listenNoteContextMenuSync((nextContext) => {
+    let active = true;
+    const applySyncContext = (nextContext: NoteContextMenuContext) => {
       flushSync(() => setContext(nextContext));
       resizingRef.current.then(showNoteContextMenu).catch((error) => {
         logError("context-menu", "show_menu_failed", error, {
@@ -147,12 +149,31 @@ function ContextMenuApp() {
           targetWindowLabel: nextContext.targetWindowLabel,
         });
       });
-    }).catch((error) => {
-      logError("context-menu", "subscribe_sync_listener_failed", error, {
-        windowId: menuWindowLabel,
+    };
+    const syncSubscription = listenNoteContextMenuSync(applySyncContext)
+      .then((unlisten) => {
+        if (!active) {
+          unlisten();
+          return undefined;
+        }
+        void takePendingNoteContextMenuSync()
+          .then((pending) => {
+            if (active && pending) applySyncContext(pending);
+          })
+          .catch((error) => {
+            logError("context-menu", "take_pending_sync_failed", error, {
+              windowId: menuWindowLabel,
+            });
+          });
+        return unlisten;
+      })
+      .catch((error) => {
+        logError("context-menu", "subscribe_sync_listener_failed", error, {
+          windowId: menuWindowLabel,
+        });
       });
-    });
     return () => {
+      active = false;
       void syncSubscription.then((unlisten) => unlisten?.());
     };
   }, [menuWindowLabel]);

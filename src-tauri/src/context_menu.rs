@@ -12,7 +12,13 @@ const CONTEXT_MENU_HEIGHT: f64 = 180.0;
 const CONTEXT_MENU_GAP: i64 = 8;
 
 #[derive(Default)]
-pub struct ContextMenuTarget(Mutex<Option<String>>);
+struct ContextMenuState {
+    target_window_label: Option<String>,
+    pending_sync: Option<ContextMenuContext>,
+}
+
+#[derive(Default)]
+pub struct ContextMenuTarget(Mutex<ContextMenuState>);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,7 +34,7 @@ pub struct OpenContextMenuRequest {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ContextMenuContext {
+pub struct ContextMenuContext {
     target_window_label: String,
     note_id: String,
     note_path: String,
@@ -99,15 +105,16 @@ pub fn hide_context_menu_for<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     note_window_label: &str,
 ) -> Result<(), String> {
-    let target = app
-        .state::<ContextMenuTarget>()
+    let target_state = app.state::<ContextMenuTarget>();
+    let mut state = target_state
         .0
         .lock()
-        .map_err(|error| format!("context menu target is unavailable: {error}"))?
-        .clone();
-    if target.as_deref() != Some(note_window_label) {
+        .map_err(|error| format!("context menu target is unavailable: {error}"))?;
+    if state.target_window_label.as_deref() != Some(note_window_label) {
         return Ok(());
     }
+    state.pending_sync = None;
+    drop(state);
     let Some(menu) = app.get_webview_window(CONTEXT_MENU_WINDOW_LABEL) else {
         return Ok(());
     };
@@ -116,20 +123,22 @@ pub fn hide_context_menu_for<R: tauri::Runtime>(
 }
 
 #[tauri::command]
-pub fn open_context_menu(
+pub async fn open_context_menu(
     app: tauri::AppHandle,
     request: OpenContextMenuRequest,
 ) -> Result<(), String> {
     let target = app
         .get_webview_window(&request.target_window_label)
         .ok_or_else(|| format!("note window {:?} not found", request.target_window_label))?;
-    let menu = match app.get_webview_window(CONTEXT_MENU_WINDOW_LABEL) {
-        Some(window) => window,
+    let (menu, recreated) = match app.get_webview_window(CONTEXT_MENU_WINDOW_LABEL) {
+        Some(window) => (window, false),
         None => {
             create_context_menu_window(&app)
                 .map_err(|error| format!("failed to recreate context menu window: {error}"))?;
-            app.get_webview_window(CONTEXT_MENU_WINDOW_LABEL)
-                .ok_or("context menu window not found")?
+            let window = app
+                .get_webview_window(CONTEXT_MENU_WINDOW_LABEL)
+                .ok_or("context menu window not found")?;
+            (window, true)
         }
     };
     let fail = |error: tauri::Error| format!("failed to open context menu: {error}");
@@ -157,26 +166,47 @@ pub fn open_context_menu(
     )?;
     let (x, y) = menu_position(placement.pointer, placement.size, placement.work_area);
 
-    *app.state::<ContextMenuTarget>()
+    let payload = ContextMenuContext {
+        target_window_label: request.target_window_label.clone(),
+        note_id: request.note_id,
+        note_path: request.note_path,
+        note_opacity: crate::clamp_note_opacity(request.note_opacity),
+        note_read_only: request.note_read_only,
+        maximized,
+        always_on_top,
+    };
+
+    platform::set_context_menu_position(&menu, x, y).map_err(fail)?;
+    {
+        let target_state = app.state::<ContextMenuTarget>();
+        let mut state = target_state
+            .0
+            .lock()
+            .map_err(|error| format!("context menu target is unavailable: {error}"))?;
+        state.target_window_label = Some(request.target_window_label);
+        state.pending_sync = if recreated {
+            Some(payload.clone())
+        } else {
+            None
+        };
+    }
+    if recreated {
+        return Ok(());
+    }
+    menu.emit_to(CONTEXT_MENU_WINDOW_LABEL, CONTEXT_MENU_SYNC_EVENT, payload)
+        .map_err(fail)
+}
+
+#[tauri::command]
+pub fn take_pending_context_menu_sync(
+    app: tauri::AppHandle,
+) -> Result<Option<ContextMenuContext>, String> {
+    let target_state = app.state::<ContextMenuTarget>();
+    let mut state = target_state
         .0
         .lock()
-        .map_err(|error| format!("context menu target is unavailable: {error}"))? =
-        Some(request.target_window_label.clone());
-    platform::set_context_menu_position(&menu, x, y).map_err(fail)?;
-    menu.emit_to(
-        CONTEXT_MENU_WINDOW_LABEL,
-        CONTEXT_MENU_SYNC_EVENT,
-        ContextMenuContext {
-            target_window_label: request.target_window_label,
-            note_id: request.note_id,
-            note_path: request.note_path,
-            note_opacity: crate::clamp_note_opacity(request.note_opacity),
-            note_read_only: request.note_read_only,
-            maximized,
-            always_on_top,
-        },
-    )
-    .map_err(fail)
+        .map_err(|error| format!("context menu target is unavailable: {error}"))?;
+    Ok(state.pending_sync.take())
 }
 
 #[tauri::command]

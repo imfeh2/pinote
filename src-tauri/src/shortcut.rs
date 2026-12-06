@@ -116,6 +116,60 @@ pub fn resume_global_shortcuts(app: tauri::AppHandle) -> GlobalShortcutRegistrat
     )
 }
 
+fn split_shortcut_tokens(shortcut: &str) -> Vec<&str> {
+    let trimmed = shortcut.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if trimmed == "+" {
+        return vec!["+"];
+    }
+    let raw_parts: Vec<&str> = trimmed.split('+').map(str::trim).collect();
+    let ends_with_plus_key = raw_parts.len() >= 3
+        && raw_parts[raw_parts.len() - 1].is_empty()
+        && raw_parts[raw_parts.len() - 2].is_empty();
+    let mut tokens: Vec<&str> = raw_parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect();
+    if ends_with_plus_key && !tokens.is_empty() {
+        tokens.push("+");
+    }
+    tokens
+}
+
+fn map_shortcut_token_for_global_hotkey(token: &str) -> &str {
+    match token.to_ascii_lowercase().as_str() {
+        "meta" | "cmd" | "command" | "super" | "win" => "Super",
+        "+" => "NumpadAdd",
+        "-" => "Minus",
+        "=" => "Equal",
+        "[" => "BracketLeft",
+        "]" => "BracketRight",
+        "\\" => "Backslash",
+        ";" => "Semicolon",
+        "'" => "Quote",
+        "`" => "Backquote",
+        "," => "Comma",
+        "." => "Period",
+        "/" => "Slash",
+        _ => token,
+    }
+}
+
+fn parse_global_shortcut(text: &str) -> Result<Shortcut, String> {
+    let tokens = split_shortcut_tokens(text);
+    if tokens.is_empty() {
+        return Err(String::from("empty shortcut"));
+    }
+    let normalized = tokens
+        .into_iter()
+        .map(map_shortcut_token_for_global_hotkey)
+        .collect::<Vec<_>>()
+        .join("+");
+    Shortcut::from_str(&normalized).map_err(|error| error.to_string())
+}
+
 fn register_shortcuts(
     app: &tauri::AppHandle,
     new_note_shortcut_text: &str,
@@ -138,7 +192,7 @@ fn register_shortcuts(
             .push(format!("failed to clear global shortcuts: {error}"));
     }
 
-    match Shortcut::from_str(restore_window_shortcut_text) {
+    match parse_global_shortcut(restore_window_shortcut_text) {
         Ok(shortcut) => {
             if let Err(error) = manager.on_shortcut(shortcut, |app, _shortcut, event| {
                 if event.state != ShortcutState::Pressed {
@@ -160,7 +214,7 @@ fn register_shortcuts(
         }
     }
 
-    match Shortcut::from_str(new_note_shortcut_text) {
+    match parse_global_shortcut(new_note_shortcut_text) {
         Ok(shortcut) => {
             if let Err(error) = manager.on_shortcut(shortcut, |app, _shortcut, event| {
                 if event.state != ShortcutState::Pressed {
@@ -182,7 +236,7 @@ fn register_shortcuts(
         }
     }
 
-    match Shortcut::from_str(show_all_hidden_windows_shortcut_text) {
+    match parse_global_shortcut(show_all_hidden_windows_shortcut_text) {
         Ok(shortcut) => {
             if let Err(error) = manager.on_shortcut(shortcut, |app, _shortcut, event| {
                 if event.state != ShortcutState::Pressed {
@@ -204,7 +258,7 @@ fn register_shortcuts(
         }
     }
 
-    match Shortcut::from_str(toggle_visible_windows_shortcut_text) {
+    match parse_global_shortcut(toggle_visible_windows_shortcut_text) {
         Ok(shortcut) => {
             if let Err(error) = manager.on_shortcut(shortcut, |app, _shortcut, event| {
                 if event.state != ShortcutState::Pressed {
@@ -249,5 +303,29 @@ fn load_shortcuts(app: &tauri::AppHandle) -> LoadedShortcuts {
         restore_window,
         show_all_hidden_windows,
         toggle_visible_windows,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_meta_plus_space_and_punctuation_global_shortcuts() {
+        for shortcut in [
+            "Meta+Shift+N",
+            "Ctrl++",
+            "Alt+Space",
+            "Ctrl+-",
+            "Ctrl+/",
+            "Alt+Shift+A",
+        ] {
+            assert!(
+                parse_global_shortcut(shortcut).is_ok(),
+                "expected `{shortcut}` to parse as a global shortcut"
+            );
+        }
+        assert!(parse_global_shortcut("").is_err());
+        assert!(parse_global_shortcut("Ctrl+").is_err());
     }
 }

@@ -45,6 +45,7 @@ vi.mock("@/lib/contextMenuApi", () => ({
   },
   emitNoteContextMenuAction: mocks.emitAction,
   showNoteContextMenu: mocks.show,
+  takePendingNoteContextMenuSync: async () => null,
 }));
 vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
 

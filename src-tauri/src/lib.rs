@@ -617,6 +617,7 @@ pub fn run() {
             context_menu::open_context_menu,
             context_menu::show_context_menu,
             context_menu::close_context_menu,
+            context_menu::take_pending_context_menu_sync,
             fonts::list_font_families,
             shortcut::pause_global_shortcuts,
             shortcut::resume_global_shortcuts,
