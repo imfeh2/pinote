@@ -66,6 +66,7 @@ beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers();
   mocks.saveWindowPreferences.mockReset().mockResolvedValue(undefined);
+  delete document.documentElement.dataset.customWindowDragging;
   delete document.documentElement.dataset.windowDragging;
   onMovedHandler = null;
   onResizedHandler = null;
@@ -82,19 +83,29 @@ afterEach(async () => {
   await act(async () => {
     root.unmount();
   });
+  delete document.documentElement.dataset.customWindowDragging;
   delete document.documentElement.dataset.windowDragging;
   container.remove();
   vi.useRealTimers();
 });
 
-test("skips onMoved saves during active dragging and debounces resize events", async () => {
-  document.documentElement.dataset.windowDragging = "true";
+test("skips onMoved saves during custom dragging and debounces native drag and resize events", async () => {
+  document.documentElement.dataset.customWindowDragging = "true";
   onMovedHandler?.();
   onMovedHandler?.();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(500);
   });
   expect(mocks.saveWindowPreferences).not.toHaveBeenCalled();
+
+  delete document.documentElement.dataset.customWindowDragging;
+  document.documentElement.dataset.windowDragging = "true";
+  onMovedHandler?.();
+  onMovedHandler?.();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(200);
+  });
+  expect(mocks.saveWindowPreferences).toHaveBeenCalledTimes(1);
 
   delete document.documentElement.dataset.windowDragging;
   onResizedHandler?.();
@@ -103,17 +114,17 @@ test("skips onMoved saves during active dragging and debounces resize events", a
   await act(async () => {
     await vi.advanceTimersByTimeAsync(199);
   });
-  expect(mocks.saveWindowPreferences).not.toHaveBeenCalled();
+  expect(mocks.saveWindowPreferences).toHaveBeenCalledTimes(1);
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1);
   });
-  expect(mocks.saveWindowPreferences).toHaveBeenCalledTimes(1);
+  expect(mocks.saveWindowPreferences).toHaveBeenCalledTimes(2);
 
   onMovedHandler?.();
   await act(async () => {
     await latestPersist?.();
     await vi.advanceTimersByTimeAsync(500);
   });
-  expect(mocks.saveWindowPreferences).toHaveBeenCalledTimes(2);
+  expect(mocks.saveWindowPreferences).toHaveBeenCalledTimes(3);
 });

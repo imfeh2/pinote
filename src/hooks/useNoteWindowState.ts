@@ -98,7 +98,8 @@ export function useNoteWindowState({
   const scheduleBoundsPersist = useCallback(() => {
     clearBoundsTimer();
     if (
-      globalThis.document?.documentElement.dataset.windowDragging === "true"
+      globalThis.document?.documentElement.dataset.customWindowDragging ===
+      "true"
     ) {
       return;
     }

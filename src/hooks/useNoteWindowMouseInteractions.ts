@@ -198,8 +198,17 @@ export function useNoteWindowMouseInteractions(
   const middleDragPositionInFlight = useRef(false);
   const persistAfterMiddleDrag = useRef(false);
   const suppressNextContextMenu = useRef(false);
+  const suppressContextMenuTimer = useRef<number | null>(null);
   const suppressEditorScrollUntilRef = useRef(0);
   const suppressEditorScrollTopRef = useRef(0);
+
+  const setCustomWindowDragging = useCallback((active: boolean) => {
+    if (active) {
+      document.documentElement.dataset.customWindowDragging = "true";
+    } else {
+      delete document.documentElement.dataset.customWindowDragging;
+    }
+  }, []);
 
   const closeContextMenu = useCallback(() => {
     closeNoteContextMenu(windowLabel).catch((error) => {
@@ -211,19 +220,35 @@ export function useNoteWindowMouseInteractions(
 
   const suppressContextMenuOnce = useCallback(() => {
     suppressNextContextMenu.current = true;
-    window.setTimeout(() => {
+    if (suppressContextMenuTimer.current !== null) {
+      window.clearTimeout(suppressContextMenuTimer.current);
+    }
+    suppressContextMenuTimer.current = window.setTimeout(() => {
+      suppressContextMenuTimer.current = null;
       suppressNextContextMenu.current = false;
     }, 200);
   }, []);
+
+  useEffect(
+    () => () => {
+      if (suppressContextMenuTimer.current !== null) {
+        window.clearTimeout(suppressContextMenuTimer.current);
+        suppressContextMenuTimer.current = null;
+      }
+      setCustomWindowDragging(false);
+    },
+    [setCustomWindowDragging],
+  );
 
   useEffect(() => {
     if (!interactionBlocked) return;
     middleDragState.current = null;
     middleDragPendingPosition.current = null;
     persistAfterMiddleDrag.current = false;
+    setCustomWindowDragging(false);
     hideWindowDragCursor();
     closeContextMenu();
-  }, [closeContextMenu, interactionBlocked]);
+  }, [closeContextMenu, interactionBlocked, setCustomWindowDragging]);
 
   const applyMiddleDragPosition = useCallback(async () => {
     if (middleDragPositionInFlight.current) return;
@@ -428,7 +453,10 @@ export function useNoteWindowMouseInteractions(
       if (deltaX === 0 && deltaY === 0) return;
       if (!state.moved && Math.abs(deltaX) + Math.abs(deltaY) >= 3) {
         state.moved = true;
-        if (state.allowMove) showWindowDragCursor();
+        if (state.allowMove) {
+          setCustomWindowDragging(true);
+          showWindowDragCursor();
+        }
         logInfo("note-window", "mouse_drag_moved", {
           windowId: windowLabel,
           delta: [deltaX, deltaY],
@@ -468,9 +496,13 @@ export function useNoteWindowMouseInteractions(
       const pendingPosition = middleDragPendingPosition.current;
       const lastAppliedPosition = middleDragLastPosition.current;
       const positionInFlight = middleDragPositionInFlight.current;
+      const shouldKeepPendingMove = Boolean(state?.allowMove && state.moved);
       middleDragState.current = null;
-      middleDragPendingPosition.current = null;
-      middleDragLastPosition.current = null;
+      if (!shouldKeepPendingMove) {
+        middleDragPendingPosition.current = null;
+        middleDragLastPosition.current = null;
+      }
+      setCustomWindowDragging(false);
       hideWindowDragCursor();
       if (!state) return;
       const completedRequests = state.positionApplied + state.positionErrors;
@@ -514,6 +546,9 @@ export function useNoteWindowMouseInteractions(
       if (state.allowMove && state.moved) {
         if (positionInFlight) {
           persistAfterMiddleDrag.current = true;
+        } else if (middleDragPendingPosition.current) {
+          persistAfterMiddleDrag.current = true;
+          scheduleMiddleDragPosition();
         } else {
           void persistWindowState();
         }
@@ -574,6 +609,8 @@ export function useNoteWindowMouseInteractions(
     noteReadOnlyRef,
     persistWindowState,
     queueMiddleDragPosition,
+    scheduleMiddleDragPosition,
+    setCustomWindowDragging,
     suppressContextMenuOnce,
     toggleAlwaysOnTop,
     windowLabel,
