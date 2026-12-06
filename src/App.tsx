@@ -207,13 +207,24 @@ function App({
   );
   const busy =
     deletionBusy || ["closing", "deleting", "quitting"].includes(state.phase);
-  const interactionBlocked = busy || dialog !== null || state.phase !== "ready";
   const problem =
     state.error && state.error.kind !== "conflict"
       ? state.error
       : state.phase === "ended"
         ? ENDED_PROBLEM
         : null;
+  const showExternalDialog = state.external !== null && dialog === null;
+  const showProblemDialog =
+    problem !== null &&
+    problem !== hiddenProblem &&
+    dialog === null &&
+    state.external === null;
+  const interactionBlocked =
+    busy ||
+    dialog !== null ||
+    showExternalDialog ||
+    showProblemDialog ||
+    state.phase !== "ready";
   const deleteNote = useCallback(async () => {
     const result = await workingCopy.end("delete");
     if (!result) return;
@@ -436,7 +447,7 @@ function App({
           />
         )}
         <AlertDialog
-          open={state.external !== null && dialog === null}
+          open={showExternalDialog}
           title={t("externalChange.message")}
           busy={busy}
           returnFocusRef={returnFocusRef}
@@ -457,12 +468,7 @@ function App({
           ]}
         />
         <AlertDialog
-          open={
-            problem !== null &&
-            problem !== hiddenProblem &&
-            dialog === null &&
-            state.external === null
-          }
+          open={showProblemDialog}
           title={t(`errors.${state.error?.kind ?? "ended"}`)}
           description={
             state.error && "message" in state.error
