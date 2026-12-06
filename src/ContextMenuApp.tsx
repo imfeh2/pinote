@@ -26,6 +26,7 @@ import {
 import { logError } from "@/lib/logger";
 import { cn } from "@/lib/utils";
 
+const MENU_MIN_WIDTH = 160;
 const MENU_MAX_WIDTH = 360;
 const MENU_ACTION_CLASS_NAME =
   "flex h-auto items-center justify-start whitespace-nowrap rounded border-0 px-2 py-1.5 text-left font-normal text-foreground transition-colors hover:text-accent-foreground";
@@ -256,8 +257,13 @@ function ContextMenuApp() {
       parsePx(panelStyles.borderLeftWidth) +
       parsePx(panelStyles.borderRightWidth);
     const actionsRect = actions.getBoundingClientRect();
+    const titleWidth = titleTextRef.current?.scrollWidth ?? 0;
+    const contentWidth =
+      actionsRect.width > 0
+        ? actionsRect.width
+        : Math.max(titleWidth, MENU_MIN_WIDTH);
     const widthCss = clamp(
-      Math.ceil(actionsRect.width + shellPaddingX + panelPaddingX),
+      Math.ceil(contentWidth + shellPaddingX + panelPaddingX),
       1,
       MENU_MAX_WIDTH,
     );

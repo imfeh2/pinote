@@ -367,7 +367,8 @@
   .pinote-scrollbar::-webkit-scrollbar-thumb:hover {
     background-color: color-mix(
       in srgb,
-      var(--color-scrollbar-thumb-hover) var(--pinote-visual-opacity-percent),
+      var(--color-scrollbar-thumb-hover)
+        var(--pinote-visual-opacity-percent, 100%),
       transparent
     );
   }

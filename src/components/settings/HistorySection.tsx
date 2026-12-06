@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -26,6 +27,8 @@ import { type EditorFont, resolveEditorFontFamily } from "@/stores/settings";
 
 const PREVIEW_DELAY_MS = 300;
 const PREVIEW_HIDE_DELAY_MS = 200;
+const PREVIEW_OFFSET = 14;
+const PREVIEW_VIEWPORT_MARGIN = 12;
 const HISTORY_BATCH_SIZE = 40;
 
 interface PreviewState {
@@ -117,7 +120,47 @@ export function HistorySection({
     return () => window.removeEventListener("resize", loadMore);
   }, [loadMore]);
   const [preview, setPreview] = useState<PreviewState | null>(null);
+  const previewRef = useRef<HTMLElement | null>(null);
+  const [previewPosition, setPreviewPosition] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
   const previewId = useId();
+
+  useLayoutEffect(() => {
+    if (!preview) {
+      setPreviewPosition(null);
+      return;
+    }
+    const element = previewRef.current;
+    const defaultLeft = preview.x + PREVIEW_OFFSET;
+    const defaultTop = preview.y + PREVIEW_OFFSET;
+    if (!element) {
+      setPreviewPosition({ left: defaultLeft, top: defaultTop });
+      return;
+    }
+    const rect = element.getBoundingClientRect();
+    const maxLeft = Math.max(
+      PREVIEW_VIEWPORT_MARGIN,
+      window.innerWidth - rect.width - PREVIEW_VIEWPORT_MARGIN,
+    );
+    const maxTop = Math.max(
+      PREVIEW_VIEWPORT_MARGIN,
+      window.innerHeight - rect.height - PREVIEW_VIEWPORT_MARGIN,
+    );
+    const leftCandidate =
+      defaultLeft + rect.width > window.innerWidth - PREVIEW_VIEWPORT_MARGIN
+        ? preview.x - rect.width - PREVIEW_OFFSET
+        : defaultLeft;
+    const topCandidate =
+      defaultTop + rect.height > window.innerHeight - PREVIEW_VIEWPORT_MARGIN
+        ? preview.y - rect.height - PREVIEW_OFFSET
+        : defaultTop;
+    setPreviewPosition({
+      left: Math.min(Math.max(leftCandidate, PREVIEW_VIEWPORT_MARGIN), maxLeft),
+      top: Math.min(Math.max(topCandidate, PREVIEW_VIEWPORT_MARGIN), maxTop),
+    });
+  }, [preview]);
   const previewRequestRef = useRef(0);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -433,10 +476,14 @@ export function HistorySection({
       {preview &&
         createPortal(
           <aside
+            ref={previewRef}
             id={previewId}
             aria-label="Note preview"
             className="fixed z-50"
-            style={{ left: preview.x + 14, top: preview.y + 14 }}
+            style={{
+              left: previewPosition?.left ?? preview.x + PREVIEW_OFFSET,
+              top: previewPosition?.top ?? preview.y + PREVIEW_OFFSET,
+            }}
             onMouseEnter={() => {
               if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
             }}
