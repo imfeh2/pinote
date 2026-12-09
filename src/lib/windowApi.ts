@@ -14,8 +14,12 @@ interface OpenNoteWindowOptions {
   opacity?: number;
   scrollTop?: number;
   bounds?: WindowBounds;
+  width?: number;
+  height?: number;
   skipTaskbar?: boolean;
   centerOnCreate?: boolean;
+  sourceWindowId?: string;
+  sourceOpacity?: number;
 }
 
 export interface OpenedNoteWindow {

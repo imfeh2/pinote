@@ -141,6 +141,21 @@ export default {
     },
   },
   window: {
+    newNote: {
+      label: "New note",
+      followFocused: "Use current note state",
+      followFocusedHint:
+        "When a note is focused, new notes reuse its always-on-top state, size, and opacity; otherwise the defaults above are used.",
+      alwaysOnTop: "Always on top",
+      position: "Position",
+      positionOptions: {
+        center: "Screen center",
+        cursor: "At cursor",
+      },
+      width: "Width",
+      height: "Height",
+      opacity: "Opacity",
+    },
     lostNotes: {
       label: "Off-screen notes",
       description: "Bring off-screen notes back into view.",

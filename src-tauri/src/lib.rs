@@ -56,8 +56,12 @@ struct OpenNoteWindowOptions {
     opacity: Option<f64>,
     scroll_top: Option<f64>,
     bounds: Option<window_state::WindowBounds>,
+    width: Option<f64>,
+    height: Option<f64>,
     skip_taskbar: Option<bool>,
     center_on_create: Option<bool>,
+    source_window_id: Option<String>,
+    source_opacity: Option<f64>,
 }
 
 fn is_markdown_file_path(path: &Path) -> bool {
@@ -324,25 +328,109 @@ fn open_cli_note_windows(app: &tauri::AppHandle, requests: Vec<CliOpenNoteReques
     });
 }
 
-pub(crate) fn open_new_note_window(app: &tauri::AppHandle) {
-    let focused_note = app
-        .webview_windows()
-        .into_iter()
-        .find(|(label, window)| label.starts_with("note-") && window.is_focused().unwrap_or(false));
-    let mut options = OpenNoteWindowOptions {
-        center_on_create: Some(true),
-        skip_taskbar: Some(load_hide_note_windows_from_taskbar(app)),
-        ..Default::default()
+#[derive(Clone, Debug, PartialEq)]
+struct FocusedNoteSnapshot {
+    width: Option<f64>,
+    height: Option<f64>,
+    always_on_top: Option<bool>,
+    opacity: Option<f64>,
+}
+
+fn capture_focused_note_snapshot(
+    app: &tauri::AppHandle,
+    source_window_id: Option<&str>,
+) -> Option<FocusedNoteSnapshot> {
+    let (label, window) = source_window_id
+        .map(str::trim)
+        .filter(|label| label.starts_with("note-"))
+        .and_then(|label| {
+            app.get_webview_window(label)
+                .map(|window| (label.to_string(), window))
+        })
+        .or_else(|| {
+            app.webview_windows().into_iter().find(|(label, window)| {
+                label.starts_with("note-") && window.is_focused().unwrap_or(false)
+            })
+        })?;
+    let logical_size = window
+        .scale_factor()
+        .ok()
+        .zip(window.inner_size().ok())
+        .map(|(scale_factor, size)| size.to_logical::<f64>(scale_factor));
+    let opacity = window_state::get_window_state(app, &label)
+        .ok()
+        .flatten()
+        .map(|state| state.opacity);
+    Some(FocusedNoteSnapshot {
+        width: logical_size.map(|size| size.width),
+        height: logical_size.map(|size| size.height),
+        always_on_top: window.is_always_on_top().ok(),
+        opacity,
+    })
+}
+
+fn resolve_new_note_window_options(
+    mut options: OpenNoteWindowOptions,
+    defaults: &settings::NewNoteDefaults,
+    focused: Option<&FocusedNoteSnapshot>,
+    default_skip_taskbar: bool,
+) -> OpenNoteWindowOptions {
+    let source = if defaults.follow_focused {
+        focused
+    } else {
+        None
     };
-    if let Some((label, window)) = focused_note {
-        options.always_on_top = window.is_always_on_top().ok();
-        if let Ok(Some(cached)) = window_state::get_window_state(app, &label) {
-            options.opacity = Some(cached.opacity);
-        }
+    let source_opacity = options
+        .source_opacity
+        .take()
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.0, 1.0));
+    options.source_window_id = None;
+
+    if options.width.is_none() {
+        options.width = Some(
+            source
+                .and_then(|snapshot| snapshot.width)
+                .filter(|value| value.is_finite() && *value >= NOTE_WINDOW_MIN_WIDTH)
+                .unwrap_or(defaults.width),
+        );
     }
+    if options.height.is_none() {
+        options.height = Some(
+            source
+                .and_then(|snapshot| snapshot.height)
+                .filter(|value| value.is_finite() && *value >= NOTE_WINDOW_MIN_HEIGHT)
+                .unwrap_or(defaults.height),
+        );
+    }
+    if options.always_on_top.is_none() {
+        options.always_on_top = Some(
+            source
+                .and_then(|snapshot| snapshot.always_on_top)
+                .unwrap_or(defaults.always_on_top),
+        );
+    }
+    if options.opacity.is_none() {
+        options.opacity = Some(
+            source
+                .and_then(|snapshot| source_opacity.or(snapshot.opacity))
+                .map(|value| value.clamp(0.0, 1.0))
+                .unwrap_or(defaults.opacity),
+        );
+    }
+    if options.skip_taskbar.is_none() {
+        options.skip_taskbar = Some(default_skip_taskbar);
+    }
+    if options.center_on_create.is_none() {
+        options.center_on_create = Some(true);
+    }
+    options
+}
+
+pub(crate) fn open_new_note_window(app: &tauri::AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = create_note_window(handle, Some(options)).await {
+        if let Err(error) = create_note_window(handle, None).await {
             error!("new_note_failed error={error}");
         }
     });
@@ -417,7 +505,30 @@ async fn create_note_window(
     let directory = resolve_managed_notes_directory(&app).ok_or_else(|| {
         document::DocumentError::from(String::from("Could not locate the notes directory."))
     })?;
-    let mut options = options.unwrap_or_default();
+    let incoming = options.unwrap_or_default();
+    let defaults = app.state::<settings::SettingsStore>().new_note_defaults();
+    let focused = if defaults.follow_focused {
+        capture_focused_note_snapshot(&app, incoming.source_window_id.as_deref())
+    } else {
+        None
+    };
+    let mut options = resolve_new_note_window_options(
+        incoming,
+        &defaults,
+        focused.as_ref(),
+        load_hide_note_windows_from_taskbar(&app),
+    );
+    if defaults.position == settings::NewNotePosition::Cursor
+        && options.bounds.is_none()
+        && let Some(bounds) = platform::resolve_cursor_window_bounds(
+            &app,
+            options.width.unwrap_or(defaults.width),
+            options.height.unwrap_or(defaults.height),
+        )
+    {
+        options.bounds = Some(bounds);
+        options.center_on_create = Some(false);
+    }
     options.note_path = Some(
         directory
             .join(format!("{}.md", Uuid::new_v4()))
@@ -755,4 +866,88 @@ pub fn run() {
             }
             _ => platform::handle_run_event(app, &event),
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn custom_defaults(follow_focused: bool) -> settings::NewNoteDefaults {
+        settings::NewNoteDefaults {
+            follow_focused,
+            position: settings::NewNotePosition::Center,
+            width: 420.0,
+            height: 520.0,
+            always_on_top: true,
+            opacity: 0.85,
+        }
+    }
+
+    #[test]
+    fn resolve_new_note_options_inherits_focused_note_when_enabled() {
+        let focused = FocusedNoteSnapshot {
+            width: Some(500.0),
+            height: Some(300.0),
+            always_on_top: Some(false),
+            opacity: Some(0.6),
+        };
+        let resolved = resolve_new_note_window_options(
+            OpenNoteWindowOptions {
+                source_window_id: Some("note-1".into()),
+                source_opacity: Some(0.7),
+                ..Default::default()
+            },
+            &custom_defaults(true),
+            Some(&focused),
+            true,
+        );
+        assert_eq!(resolved.width, Some(500.0));
+        assert_eq!(resolved.height, Some(300.0));
+        assert_eq!(resolved.always_on_top, Some(false));
+        assert_eq!(resolved.opacity, Some(0.7));
+        assert_eq!(resolved.skip_taskbar, Some(true));
+        assert_eq!(resolved.center_on_create, Some(true));
+        assert!(resolved.source_window_id.is_none());
+        assert!(resolved.source_opacity.is_none());
+    }
+
+    #[test]
+    fn resolve_new_note_options_falls_back_to_defaults_without_focused_note() {
+        let resolved = resolve_new_note_window_options(
+            OpenNoteWindowOptions::default(),
+            &custom_defaults(true),
+            None,
+            false,
+        );
+        assert_eq!(resolved.width, Some(420.0));
+        assert_eq!(resolved.height, Some(520.0));
+        assert_eq!(resolved.always_on_top, Some(true));
+        assert_eq!(resolved.opacity, Some(0.85));
+        assert_eq!(resolved.skip_taskbar, Some(false));
+        assert_eq!(resolved.center_on_create, Some(true));
+    }
+
+    #[test]
+    fn resolve_new_note_options_ignores_focused_note_when_disabled() {
+        let focused = FocusedNoteSnapshot {
+            width: Some(500.0),
+            height: Some(300.0),
+            always_on_top: Some(false),
+            opacity: Some(0.5),
+        };
+        let resolved = resolve_new_note_window_options(
+            OpenNoteWindowOptions {
+                source_window_id: Some("note-1".into()),
+                source_opacity: Some(0.4),
+                ..Default::default()
+            },
+            &custom_defaults(false),
+            Some(&focused),
+            true,
+        );
+        assert_eq!(resolved.width, Some(420.0));
+        assert_eq!(resolved.height, Some(520.0));
+        assert_eq!(resolved.always_on_top, Some(true));
+        assert_eq!(resolved.opacity, Some(0.85));
+    }
 }

@@ -514,6 +514,7 @@ export function SettingsApp() {
               ? t("window.lostNotes.moved", { count: bringNotesBackCount })
               : t("window.lostNotes.allVisible")
         }
+        updateSettings={updateSettings}
         onTaskbarVisibility={handleTaskbarVisibility}
         onBringNotesBack={handleBringNotesBack}
       />

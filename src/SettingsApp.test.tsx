@@ -297,6 +297,7 @@ test("navigation and settings follow the grouped order", async () => {
   ]);
   await selectPage("窗口");
   expect(labels()).toEqual([
+    settingsZh.window.newNote.label,
     settingsZh.window.taskbar.label,
     settingsZh.window.lostNotes.label,
   ]);

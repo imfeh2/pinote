@@ -112,6 +112,21 @@ export default {
     },
   },
   window: {
+    newNote: {
+      label: "新建便签",
+      followFocused: "沿用当前便签状态",
+      followFocusedHint:
+        "新建时如果当前有正在使用的便签，会沿用它的置顶、大小和不透明度；否则使用上面的默认设置。",
+      alwaysOnTop: "置顶",
+      position: "位置",
+      positionOptions: {
+        center: "屏幕居中",
+        cursor: "鼠标位置",
+      },
+      width: "宽度",
+      height: "高度",
+      opacity: "不透明度",
+    },
     lostNotes: {
       label: "屏幕外的便签",
       description: "将屏幕外的便签移回可见区域。",

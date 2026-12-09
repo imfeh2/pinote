@@ -7,6 +7,7 @@ export type WheelResizeModifier = "none" | "alt" | "ctrl" | "shift" | "meta";
 export type WindowsGlassEffect = "none" | "mica" | "acrylic" | "blur";
 export type DragMouseButton = "middle" | "right";
 export type DragModifier = "none" | "alt" | "ctrl" | "meta";
+export type NewNotePosition = "center" | "cursor";
 
 export interface EditorFont {
   family: string;
@@ -22,6 +23,12 @@ export interface Settings {
   language: LanguagePreference;
   theme: Theme;
   newNoteDirectory: string;
+  newNoteFollowFocused: boolean;
+  newNotePosition: NewNotePosition;
+  newNoteWidth: number;
+  newNoteHeight: number;
+  newNoteAlwaysOnTop: boolean;
+  newNoteOpacity: number;
   noteGlassEffectWindows: WindowsGlassEffect;
   noteGlassEffectMacos: boolean;
   editorFontFamily: EditorFont[];

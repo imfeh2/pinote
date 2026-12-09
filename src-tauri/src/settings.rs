@@ -16,6 +16,22 @@ const MONO_FONT_FAMILIES: &[&str] = &[
     "Courier New",
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewNotePosition {
+    Center,
+    Cursor,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewNoteDefaults {
+    pub follow_focused: bool,
+    pub position: NewNotePosition,
+    pub width: f64,
+    pub height: f64,
+    pub always_on_top: bool,
+    pub opacity: f64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct SettingsSnapshot {
     pub revision: u64,
@@ -112,6 +128,7 @@ fn valid_value(key: &str, value: &Value, default: &Value) -> bool {
     let choices: &[&str] = match key {
         "language" => &["system", "en-US", "zh-CN"],
         "theme" => &["system", "light", "dark"],
+        "newNotePosition" => &["center", "cursor"],
         "noteGlassEffectWindows" => &["none", "mica", "acrylic", "blur"],
         "wheelResizeModifier" | "wheelOpacityModifier" => &["none", "alt", "ctrl", "shift", "meta"],
         "dragModifier" => &["none", "alt", "ctrl", "meta"],
@@ -131,6 +148,8 @@ fn valid_value(key: &str, value: &Value, default: &Value) -> bool {
                         (100.0..=900.0).contains(&number) && number.fract() == 0.0
                     }
                     "editorPaddingX" | "editorPaddingY" => number >= 0.0,
+                    "newNoteWidth" | "newNoteHeight" => number >= 1.0,
+                    "newNoteOpacity" => (0.0..=1.0).contains(&number),
                     _ => true,
                 }
         }),
@@ -344,6 +363,44 @@ impl SettingsStore {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(ToOwned::to_owned)
+    }
+
+    pub fn new_note_defaults(&self) -> NewNoteDefaults {
+        let settings = self.snapshot().settings;
+        let width = settings
+            .get("newNoteWidth")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite() && *value >= crate::NOTE_WINDOW_MIN_WIDTH)
+            .unwrap_or(crate::NEW_NOTE_WINDOW_WIDTH);
+        let height = settings
+            .get("newNoteHeight")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite() && *value >= crate::NOTE_WINDOW_MIN_HEIGHT)
+            .unwrap_or(crate::NEW_NOTE_WINDOW_HEIGHT);
+        let opacity = settings
+            .get("newNoteOpacity")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+            .map(|value| value.clamp(0.0, 1.0))
+            .unwrap_or(1.0);
+        let position = match settings.get("newNotePosition").and_then(Value::as_str) {
+            Some("cursor") => NewNotePosition::Cursor,
+            _ => NewNotePosition::Center,
+        };
+        NewNoteDefaults {
+            follow_focused: settings
+                .get("newNoteFollowFocused")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            position,
+            width,
+            height,
+            always_on_top: settings
+                .get("newNoteAlwaysOnTop")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            opacity,
+        }
     }
 
     pub fn string_value(&self, key: &str) -> Option<String> {
@@ -667,5 +724,60 @@ mod tests {
                     .is_err()
             );
         }
+    }
+
+    #[test]
+    fn new_note_defaults_validate_and_persist() {
+        let directory = storage::test_directory();
+        let path = directory.path().join("settings.json");
+        let store = SettingsStore::new(path.clone()).unwrap();
+        assert_eq!(
+            store.new_note_defaults(),
+            NewNoteDefaults {
+                follow_focused: true,
+                position: NewNotePosition::Center,
+                width: 360.0,
+                height: 440.0,
+                always_on_top: false,
+                opacity: 1.0,
+            }
+        );
+
+        store
+            .update(patch(json!({
+                "newNoteFollowFocused": false,
+                "newNotePosition": "cursor",
+                "newNoteWidth": 480,
+                "newNoteHeight": 320,
+                "newNoteAlwaysOnTop": true,
+                "newNoteOpacity": 0.75
+            })))
+            .unwrap();
+        assert_eq!(
+            store.new_note_defaults(),
+            NewNoteDefaults {
+                follow_focused: false,
+                position: NewNotePosition::Cursor,
+                width: 480.0,
+                height: 320.0,
+                always_on_top: true,
+                opacity: 0.75,
+            }
+        );
+
+        for invalid in [
+            json!({"newNotePosition": "top-left"}),
+            json!({"newNoteWidth": 0}),
+            json!({"newNoteHeight": -20}),
+            json!({"newNoteOpacity": -0.1}),
+            json!({"newNoteOpacity": 1.1}),
+            json!({"newNoteFollowFocused": "yes"}),
+            json!({"newNoteAlwaysOnTop": 1}),
+        ] {
+            assert!(store.update(patch(invalid)).is_err());
+        }
+
+        let reopened = SettingsStore::new(path).unwrap();
+        assert_eq!(reopened.new_note_defaults(), store.new_note_defaults());
     }
 }

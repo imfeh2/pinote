@@ -629,6 +629,15 @@ pub fn build_note_window(
         };
         let (initial_width, initial_height) = if let Some(restored) = restored_bounds.as_ref() {
             (restored.width, restored.height)
+        } else if let (Some(width), Some(height)) = (
+            options
+                .width
+                .filter(|value| value.is_finite() && *value >= NOTE_WINDOW_MIN_WIDTH),
+            options
+                .height
+                .filter(|value| value.is_finite() && *value >= NOTE_WINDOW_MIN_HEIGHT),
+        ) {
+            (width, height)
         } else if center_on_create {
             (NEW_NOTE_WINDOW_WIDTH, NEW_NOTE_WINDOW_HEIGHT)
         } else {

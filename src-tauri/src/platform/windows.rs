@@ -19,8 +19,9 @@ use winreg::{
 use super::{
     ContextMenuPlacement, CoordinateRect, physical_apply_window_shake_offset,
     physical_monitor_area, physical_monitor_work_area, physical_resolve_context_menu_placement,
-    physical_set_context_menu_position, physical_set_window_coordinate_position,
-    physical_window_coordinate_position, physical_window_coordinate_rect,
+    physical_resolve_cursor_window_bounds, physical_set_context_menu_position,
+    physical_set_window_coordinate_position, physical_window_coordinate_position,
+    physical_window_coordinate_rect,
 };
 use crate::{
     locale,
@@ -398,4 +399,12 @@ pub fn resolve_context_menu_placement(
 
 pub fn set_context_menu_position(menu: &WebviewWindow, x: i64, y: i64) -> Result<(), tauri::Error> {
     physical_set_context_menu_position(menu, x, y)
+}
+
+pub fn resolve_cursor_window_bounds(
+    app: &tauri::AppHandle,
+    logical_width: f64,
+    logical_height: f64,
+) -> Option<WindowBounds> {
+    physical_resolve_cursor_window_bounds(app, logical_width, logical_height)
 }

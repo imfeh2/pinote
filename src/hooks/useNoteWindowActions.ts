@@ -77,29 +77,16 @@ export function useNoteWindowActions(options: UseNoteWindowActionsOptions) {
   }, [windowLabel]);
 
   const openNote = useCallback(() => {
-    appWindow
-      .isAlwaysOnTop()
-      .then((currentAlwaysOnTop) => {
-        return openNoteWindow({
-          alwaysOnTop: currentAlwaysOnTop,
-          opacity: noteOpacityRef.current,
-          skipTaskbar: settings.hideNoteWindowsFromTaskbar,
-          centerOnCreate: true,
-        });
-      })
-      .catch((error) => {
-        logError("note-window", "open_note_window_failed", error, {
-          windowId: windowLabel,
-          notePath,
-        });
+    openNoteWindow({
+      sourceWindowId: windowLabel,
+      sourceOpacity: noteOpacityRef.current,
+    }).catch((error) => {
+      logError("note-window", "open_note_window_failed", error, {
+        windowId: windowLabel,
+        notePath,
       });
-  }, [
-    appWindow,
-    noteOpacityRef,
-    notePath,
-    settings.hideNoteWindowsFromTaskbar,
-    windowLabel,
-  ]);
+    });
+  }, [noteOpacityRef, notePath, windowLabel]);
 
   const minimizeWindow = useCallback(() => {
     if (settings.hideNoteWindowsFromTaskbar) {

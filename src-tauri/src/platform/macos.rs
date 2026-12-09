@@ -329,3 +329,37 @@ pub fn resolve_context_menu_placement(
 pub fn set_context_menu_position(menu: &WebviewWindow, x: i64, y: i64) -> Result<(), tauri::Error> {
     menu.set_position(LogicalPosition::new(x as f64, y as f64))
 }
+
+pub fn resolve_cursor_window_bounds(
+    app: &tauri::AppHandle,
+    logical_width: f64,
+    logical_height: f64,
+) -> Option<WindowBounds> {
+    let raw = app.cursor_position().ok()?;
+    let primary_scale = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|monitor| monitor.scale_factor().max(1.0))
+        .unwrap_or(1.0);
+    let cursor_x = raw.x / primary_scale;
+    let cursor_y = raw.y / primary_scale;
+    let monitor = app
+        .monitor_from_point(cursor_x, cursor_y)
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let work_area = monitor.as_ref().map(monitor_work_area);
+    let (x, y) = super::cursor_centered_position(
+        (cursor_x.round() as i64, cursor_y.round() as i64),
+        (logical_width.round() as i64, logical_height.round() as i64),
+        work_area,
+    );
+    Some(WindowBounds {
+        x,
+        y,
+        width: logical_width,
+        height: logical_height,
+        monitor: monitor.as_ref().map(monitor_area),
+    })
+}

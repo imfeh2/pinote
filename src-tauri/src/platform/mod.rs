@@ -159,6 +159,64 @@ pub(super) fn physical_set_context_menu_position(
     menu.set_position(PhysicalPosition::new(x as i32, y as i32))
 }
 
+pub(super) fn cursor_centered_position(
+    pointer: (i64, i64),
+    size: (i64, i64),
+    area: Option<CoordinateRect>,
+) -> (i32, i32) {
+    let (pointer_x, pointer_y) = pointer;
+    let width = size.0.max(1);
+    let height = size.1.max(1);
+    let mut x = pointer_x - width / 2;
+    let mut y = pointer_y - height / 2;
+    if let Some(area) = area {
+        let min_x = area.x;
+        let max_x = (area.right() - width).max(min_x);
+        let min_y = area.y;
+        let max_y = (area.bottom() - height).max(min_y);
+        x = x.clamp(min_x, max_x);
+        y = y.clamp(min_y, max_y);
+    }
+    (
+        x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+        y.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn physical_resolve_cursor_window_bounds(
+    app: &tauri::AppHandle,
+    logical_width: f64,
+    logical_height: f64,
+) -> Option<WindowBounds> {
+    let raw = app.cursor_position().ok()?;
+    let monitor = app
+        .monitor_from_point(raw.x, raw.y)
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let scale = monitor
+        .as_ref()
+        .map(|monitor| monitor.scale_factor().max(1.0))
+        .unwrap_or(1.0);
+    let work_area = monitor.as_ref().map(physical_monitor_work_area);
+    let (x, y) = cursor_centered_position(
+        (raw.x.round() as i64, raw.y.round() as i64),
+        (
+            (logical_width * scale).round() as i64,
+            (logical_height * scale).round() as i64,
+        ),
+        work_area,
+    );
+    Some(WindowBounds {
+        x,
+        y,
+        width: logical_width,
+        height: logical_height,
+        monitor: monitor.as_ref().map(physical_monitor_area),
+    })
+}
+
 pub fn runtime_platform_name() -> &'static str {
     imp::runtime_platform_name()
 }
@@ -287,4 +345,43 @@ pub fn resolve_context_menu_placement(
 
 pub fn set_context_menu_position(menu: &WebviewWindow, x: i64, y: i64) -> Result<(), tauri::Error> {
     imp::set_context_menu_position(menu, x, y)
+}
+
+pub fn resolve_cursor_window_bounds(
+    app: &tauri::AppHandle,
+    logical_width: f64,
+    logical_height: f64,
+) -> Option<WindowBounds> {
+    imp::resolve_cursor_window_bounds(app, logical_width, logical_height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_centered_position_centers_and_clamps_to_work_area() {
+        let area = CoordinateRect {
+            x: 100,
+            y: 50,
+            width: 1200,
+            height: 800,
+        };
+        assert_eq!(
+            cursor_centered_position((700, 450), (360, 440), Some(area)),
+            (520, 230)
+        );
+        assert_eq!(
+            cursor_centered_position((110, 60), (360, 440), Some(area)),
+            (100, 50)
+        );
+        assert_eq!(
+            cursor_centered_position((1290, 840), (360, 440), Some(area)),
+            (940, 410)
+        );
+        assert_eq!(
+            cursor_centered_position((700, 450), (1500, 900), Some(area)),
+            (100, 50)
+        );
+    }
 }
